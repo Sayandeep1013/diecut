@@ -37,8 +37,8 @@ enum class Font(val label: String, private val family: String?, private val res:
     TYPEWRITER("Typewriter", null, R.font.courier_prime);
 
     fun typeface(ctx: Context): Typeface =
-        if (res != null) runCatching { ctx.resources.getFont(res) }.getOrDefault(Typeface.MONOSPACE)
-        else Typeface.create(family, Typeface.NORMAL)
+        res?.let { r -> runCatching { ctx.resources.getFont(r) }.getOrDefault(Typeface.MONOSPACE) }
+            ?: Typeface.create(family, Typeface.NORMAL)
 }
 
 /** Which of the palette's colours a piece is printed in. */

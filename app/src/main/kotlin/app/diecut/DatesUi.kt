@@ -370,7 +370,7 @@ class CelebrateActivity : ComponentActivity() {
     }
 }
 
-private class Piece(val x: Float, val phase: Float, val speed: Int, val sway: Float, val spin: Int, val w: Float, val color: Color)
+private class Confetto(val x: Float, val phase: Float, val speed: Int, val sway: Float, val spin: Int, val w: Float, val color: Color)
 
 private val partyColours = listOf(0xFFE8483A, 0xFFF2B33D, 0xFF3DA35D, 0xFF3B7DD8, 0xFFB65FCF, 0xFFF27BA3, 0xFFFFFFFF).map { Color(it) }
 
@@ -379,7 +379,7 @@ private fun Celebrate(people: List<Day>, onDone: () -> Unit) {
     val ctx = LocalContext.current
     val pieces = remember {
         val r = Random(5)
-        List(90) { Piece(r.nextFloat(), r.nextFloat(), 1 + r.nextInt(2), 8f + r.nextFloat() * 22f, if (r.nextBoolean()) 1 else -1, 7f + r.nextFloat() * 8f, partyColours[r.nextInt(partyColours.size)]) }
+        List(90) { Confetto(r.nextFloat(), r.nextFloat(), 1 + r.nextInt(2), 8f + r.nextFloat() * 22f, if (r.nextBoolean()) 1 else -1, 7f + r.nextFloat() * 8f, partyColours[r.nextInt(partyColours.size)]) }
     }
     val t by rememberInfiniteTransition(label = "confetti").animateFloat(0f, 1f, infiniteRepeatable(tween(6000, easing = LinearEasing)), label = "t")
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF2B1E3F), Color(0xFF7A3B5E), Color(0xFFE9A07A))))) {

@@ -170,7 +170,7 @@ fun Studio(id: Int, onDone: () -> Unit) {
     var state by remember { mutableStateOf(Store.state(ctx, id)) }
     val undo = remember { mutableStateListOf<WidgetState>() }
     val redo = remember { mutableStateListOf<WidgetState>() }
-    var selected by remember { mutableStateOf(state.design.pieces(cls).lastOrNull()?.id) }
+    var selected by remember { mutableStateOf<String?>(state.design.pieces(cls).lastOrNull()?.id) }
     var step by remember { mutableIntStateOf(if (state.design.single(cls) != null) 2 else 0) }
     var backdrop by remember { mutableStateOf(Backdrop.WALLPAPER) }
     var datesVersion by remember { mutableIntStateOf(0) }
