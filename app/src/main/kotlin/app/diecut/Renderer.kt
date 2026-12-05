@@ -112,7 +112,9 @@ object Renderer {
             }
             Kind.CLOCK -> {
                 ground(c, cut, pal)
-                lives += clock(ctx, c, shown, middle, pal, preview)
+                // Drawn into a preview, a clock is not also laid over it live.
+                val live = clock(ctx, c, shown, middle, pal, preview)
+                if (!preview) lives += live
             }
             Kind.COUNTDOWN -> {
                 ground(c, cut, pal)
