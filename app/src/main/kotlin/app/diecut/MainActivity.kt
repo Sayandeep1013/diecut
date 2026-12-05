@@ -25,15 +25,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -79,15 +82,48 @@ private val kinds = listOf(
     Kind(Content.DATES, DatesWidget::class.java, "Days to go to birthdays and special dates"),
 )
 
-private fun pin(ctx: Context, kind: Kind) {
+/** Ask the launcher to add a [kind] widget. False when it can't, and the person adds it from the home screen. */
+private fun pin(ctx: Context, kind: Kind): Boolean {
     val mgr = AppWidgetManager.getInstance(ctx)
+    if (!mgr.isRequestPinAppWidgetSupported) return false
     // The launcher fills in the new widget's id; the callback remembers it.
     val done = PendingIntent.getBroadcast(
         ctx, kind.content.ordinal,
         Intent(ctx, TapReceiver::class.java).setAction(TapReceiver.ACTION_PINNED),
         PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
-    mgr.requestPinAppWidget(ComponentName(ctx, kind.provider), null, done)
+    // Some launchers say yes, then refuse, or throw when asked from the background.
+    return try {
+        mgr.requestPinAppWidget(ComponentName(ctx, kind.provider), null, done)
+    } catch (e: Exception) {
+        false
+    }
+}
+
+/** How to add a widget where the launcher won't do it for the app. */
+@Composable
+private fun AddByHand(kind: Kind, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add it from your home screen") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Your launcher adds widgets itself:")
+                Text("1. Touch and hold an empty spot on your home screen.")
+                Text("2. Tap Widgets.")
+                Text("3. Find Diecut and drag “Diecut ${kind.content.label.lowercase()}” onto the screen.")
+                Text("To change it later, open Diecut and tap it under “On your home screen”.", style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onDismiss()
+                ctx.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }) { Text("Go to home screen") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -96,6 +132,8 @@ private fun Home(tick: Int) {
     val ctx = LocalContext.current
     val ids = remember(tick) { WidgetDraw.allIds(ctx) }
     val canPin = remember { AppWidgetManager.getInstance(ctx).isRequestPinAppWidgetSupported }
+    var byHand by remember { mutableStateOf<Kind?>(null) }
+    byHand?.let { AddByHand(it) { byHand = null } }
     Scaffold(topBar = { TopAppBar(title = { Text("Diecut") }) }) { pad ->
         LazyColumn(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding() + 24.dp),
@@ -106,7 +144,7 @@ private fun Home(tick: Int) {
             }
             item { Heading("Add a widget") }
             items(kinds) { kind ->
-                ElevatedCard(onClick = { if (canPin) pin(ctx, kind) }, modifier = Modifier.fillMaxWidth()) {
+                ElevatedCard(onClick = { if (!pin(ctx, kind)) byHand = kind }, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {
                         Text("${kind.content.label} widget", style = MaterialTheme.typography.titleMedium)
                         Text(kind.about, style = MaterialTheme.typography.bodyMedium)
@@ -114,7 +152,10 @@ private fun Home(tick: Int) {
                 }
             }
             if (!canPin) item {
-                Text("Your launcher adds widgets itself: long-press the home screen, open Widgets and find Diecut.")
+                Text(
+                    "Your launcher adds widgets itself: touch and hold the home screen, tap Widgets and find Diecut. Tap a widget above to see how.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
             }
             item {
                 ElevatedCard(onClick = { ctx.startActivity(Intent(ctx, DatesActivity::class.java)) }, modifier = Modifier.fillMaxWidth()) {

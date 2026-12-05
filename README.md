@@ -39,8 +39,9 @@ A countdown to birthdays, anniversaries and any day that matters: "3 days to go"
 widget can follow every date, or just the ones you pick. Dates on the same day are
 named together. On the day it says so, confetti falls across the widget, the message
 you saved ("ask about the new job") is there to remind you, and a tap opens a
-celebration with a way to send your wishes. Dates come from your contacts or are
-added by hand, and a reminder arrives at nine in the morning.
+celebration with a way to send your wishes. Dates are added by hand, picked one contact
+at a time (no permission needed), or imported from all your contacts, and a reminder
+arrives at nine in the morning.
 
 ![A dates widget counting down, and on the day](docs/images/dates.png)
 
@@ -75,15 +76,31 @@ comes through. What a bitmap can't do is laid over it in the `RemoteViews`:
 The editor's live preview uses the same drawing code as the widget. The code is
 Kotlin, with Jetpack Compose for the app's screens.
 
+Each widget is drawn once for every size the launcher shows it at (upright, on its
+side, on a folding phone's other screen), so a circle never turns into an oval.
+
 **Privacy.** Diecut has no internet access. Photos are copied into the app's own
 storage; contacts are read only when you import dates, and only on your phone.
+
+**A new phone.** Android's backup brings back each widget's settings and your dates,
+and the widgets keep them under their new ids. Moving phone to phone directly
+(device transfer) brings the photos too; the cloud backup leaves them out, since it
+is capped at 25 MB and the photos are still in your gallery. A widget whose photo
+didn't come back asks for one again.
 
 ## Building
 
 The APK is built by [GitHub Actions](.github/workflows/build.yml) on every pull
-request and push to `main`; no local Android toolchain is needed. Pushing a `v*` tag
-attaches the APK to a release. The release key comes from the `DIECUT_KEYSTORE_B64`
-and `DIECUT_KEYSTORE_PASSWORD` secrets, so each build installs over the last.
+request and push to `main`; no local Android toolchain is needed. Each build makes an
+APK (to install) and an App Bundle (`.aab`, what Google Play takes), as the
+`diecut-apk` and `diecut-aab` artifacts. Pushing a `v*` tag attaches both to a
+release. The release key comes from the `DIECUT_KEYSTORE_B64` and
+`DIECUT_KEYSTORE_PASSWORD` secrets, so each build installs over the last.
+
+Versions: the version code is the workflow's run number, so it only goes up. If the
+numbering ever starts again (a renamed workflow, a new repository), set the
+`DIECUT_VERSION_OFFSET` repository variable to above the last code. A `v1.2.0` tag
+builds version name `1.2.0`; other builds are named `1.0.0-dev.<run>`.
 
 `tools/art.py` draws the launcher icon, the widget picker previews and the confetti;
 `tools/showcase.py` draws the pictures in this README.

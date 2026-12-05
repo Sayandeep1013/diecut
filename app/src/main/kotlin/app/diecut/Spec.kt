@@ -137,6 +137,27 @@ object Store {
         prefs(ctx).edit().remove("spec_$id").remove("size_$id").remove("placed_$id").apply()
     }
 
+    /**
+     * Widgets restored onto a new phone come back with new ids, and their
+     * settings move with them. Their size and when they were placed are not
+     * kept, so the new launcher's size counts as a new placing, not as the
+     * person resizing (which would stop an apps widget growing). Pictures
+     * that did not come back are dropped.
+     */
+    fun restore(ctx: Context, oldIds: IntArray, newIds: IntArray) {
+        val p = prefs(ctx)
+        // All read first: one widget's old id can be another's new one.
+        val specs = oldIds.map { p.getString("spec_$it", null)?.let { s -> Spec.fromJson(s) } }
+        val e = p.edit()
+        // An editor does its removals before its puts, whatever the order here.
+        for (id in oldIds + newIds) e.remove("spec_$id").remove("size_$id").remove("placed_$id")
+        for ((i, id) in newIds.withIndex()) {
+            val s = specs.getOrNull(i) ?: continue
+            e.putString("spec_$id", Photos.present(ctx, s).toJson())
+        }
+        e.apply()
+    }
+
     /** Move on to the next photo. */
     fun next(ctx: Context, id: Int) {
         val s = spec(ctx, id)

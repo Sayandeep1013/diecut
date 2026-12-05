@@ -5,7 +5,9 @@ import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -109,6 +111,21 @@ fun DatesManager(selected: List<String>?, onToggle: ((String) -> Unit)?, onChang
     var days by remember { mutableStateOf(DayBook.all(ctx)) }
     var editing by remember { mutableStateOf<Day?>(null) }
     var importing by remember { mutableStateOf(false) }
+    var choosing by remember { mutableStateOf<ContactPick.Picked?>(null) }
+    // One contact from the system's picker (no permission): its dates if they can be read, else its name to date by hand.
+    val pickContact = rememberLauncherForActivityResult(ActivityResultContracts.PickContact()) { uri ->
+        val picked = uri?.let { ContactPick.read(ctx, it) } ?: return@rememberLauncherForActivityResult
+        val have = DayBook.all(ctx)
+        val fresh = picked.days.filter { d -> have.none { it.source == d.source } }
+        val now = LocalDate.now()
+        when {
+            picked.days.isEmpty() -> editing = Day(DayBook.newId(), picked.name, now.monthValue, now.dayOfMonth)
+            // Already in the book: open it as it is.
+            fresh.isEmpty() -> editing = have.first { it.source == picked.days[0].source }
+            fresh.size == 1 -> editing = fresh[0]
+            else -> choosing = ContactPick.Picked(picked.name, fresh)
+        }
+    }
     val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     fun changed() {
         days = DayBook.all(ctx)
@@ -122,6 +139,7 @@ fun DatesManager(selected: List<String>?, onToggle: ((String) -> Unit)?, onChang
 
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onClick = { editing = Day(DayBook.newId(), "", LocalDate.now().monthValue, LocalDate.now().dayOfMonth) }) { Text("Add a date") }
+        OutlinedButton(onClick = { pickContact.launch(null) }) { Text("Pick a contact") }
         OutlinedButton(onClick = { importing = true }) { Text("Import from contacts") }
     }
     Spacer(Modifier.height(8.dp))
@@ -164,9 +182,22 @@ fun DatesManager(selected: List<String>?, onToggle: ((String) -> Unit)?, onChang
         })
     }
     if (importing) {
-        ImportDialog(onDismiss = { importing = false }) { picked ->
+        ImportDialog(
+            onDismiss = { importing = false },
+            onPickOne = {
+                importing = false
+                pickContact.launch(null)
+            },
+        ) { picked ->
             DayBook.save(ctx, DayBook.all(ctx) + picked)
             importing = false
+            changed()
+        }
+    }
+    choosing?.let { picked ->
+        ChooseDialog("Dates for ${picked.name}", picked.days, onDismiss = { choosing = null }) { chosen ->
+            DayBook.save(ctx, DayBook.all(ctx) + chosen)
+            choosing = null
             changed()
         }
     }
@@ -233,38 +264,92 @@ private fun DayDialog(day: Day, isNew: Boolean, onDismiss: () -> Unit, onSave: (
     }
 }
 
+/**
+ * Importing from contacts. Before Android's own permission prompt, it says
+ * plainly what is read and why (Play's prominent disclosure), with a way to
+ * pick one contact instead and a way to say no.
+ */
 @Composable
-private fun ImportDialog(onDismiss: () -> Unit, onImport: (List<Day>) -> Unit) {
+private fun ImportDialog(onDismiss: () -> Unit, onPickOne: () -> Unit, onImport: (List<Day>) -> Unit) {
     val ctx = LocalContext.current
     var allowed by remember { mutableStateOf(ContactDates.allowed(ctx)) }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
+    // Turned down for good: Android won't ask again, so only Settings can change it.
+    var blocked by remember { mutableStateOf(false) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        allowed = granted
+        blocked = !granted && (ctx as? Activity)?.shouldShowRequestPermissionRationale(Manifest.permission.READ_CONTACTS) == false
+    }
+    if (!allowed) {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text(if (blocked) "Contacts are turned off" else "Import from contacts") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (blocked) {
+                        Text("Diecut isn't allowed to read your contacts. You can allow it in Settings, under Permissions, or pick one contact at a time.")
+                    } else {
+                        Text("Diecut can find the birthdays and anniversaries saved in your contacts. Google Contacts keeps them there.")
+                        Text("To do that, Android will ask to let Diecut read your contacts. Diecut uses only each contact's name and those dates. It reads them on this phone when you import, and sends nothing anywhere.")
+                        Text("Or pick one contact at a time, without giving access to all of them.", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                if (blocked) TextButton(onClick = {
+                    onDismiss()
+                    ctx.startActivity(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", ctx.packageName, null))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }) { Text("Settings") }
+                else TextButton(onClick = { ask.launch(Manifest.permission.READ_CONTACTS) }) { Text("Continue") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = onPickOne) { Text("Pick one") }
+                    TextButton(onClick = onDismiss) { Text("Not now") }
+                }
+            },
+        )
+        return
+    }
     val have = remember { DayBook.all(ctx).mapNotNull { it.source }.toSet() }
-    val found = remember(allowed) { if (allowed) ContactDates.read(ctx).filter { it.source !in have } else emptyList() }
+    val found = remember { ContactDates.read(ctx).filter { it.source !in have } }
+    if (found.isEmpty()) {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Import from contacts") },
+            text = { Text("No new birthdays or anniversaries in your contacts.") },
+            confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } },
+        )
+        return
+    }
+    ChooseDialog("Import from contacts", found, onDismiss, onImport)
+}
+
+/** A list of [found] dates, all ticked, to add the ones still ticked. */
+@Composable
+private fun ChooseDialog(title: String, found: List<Day>, onDismiss: () -> Unit, onAdd: (List<Day>) -> Unit) {
     var picked by remember(found) { mutableStateOf(found.map { it.id }.toSet()) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Import from contacts") },
+        title = { Text(title) },
         confirmButton = {
-            if (allowed) TextButton(enabled = picked.isNotEmpty(), onClick = { onImport(found.filter { it.id in picked }) }) { Text("Import ${picked.size}") }
-            else TextButton(onClick = { ask.launch(Manifest.permission.READ_CONTACTS) }) { Text("Allow contacts") }
+            TextButton(enabled = picked.isNotEmpty(), onClick = { onAdd(found.filter { it.id in picked }) }) { Text("Add ${picked.size}") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
         text = {
-            when {
-                !allowed -> Text("Diecut reads the birthdays and anniversaries saved in your contacts (Google contacts sync them there). Nothing leaves your phone.")
-                found.isEmpty() -> Text("No new birthdays or anniversaries in your contacts.")
-                else -> LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                    items(found, key = { it.id }) { d ->
-                        val on = d.id in picked
-                        Row(
-                            Modifier.fillMaxWidth().clickable { picked = if (on) picked - d.id else picked + d.id }.padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(checked = on, onCheckedChange = null)
-                            Column(Modifier.padding(start = 8.dp)) {
-                                Text(d.name)
-                                Text("${d.kind.label} · ${LocalDate.of(2024, d.month, d.day).format(DateTimeFormatter.ofPattern("d MMM"))}", style = MaterialTheme.typography.bodySmall)
-                            }
+            LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                items(found, key = { it.id }) { d ->
+                    val on = d.id in picked
+                    Row(
+                        Modifier.fillMaxWidth().clickable { picked = if (on) picked - d.id else picked + d.id }.padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = on, onCheckedChange = null)
+                        Column(Modifier.padding(start = 8.dp)) {
+                            Text(d.name)
+                            Text("${d.kind.label} · ${LocalDate.of(2024, d.month, d.day).format(DateTimeFormatter.ofPattern("d MMM"))}", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }

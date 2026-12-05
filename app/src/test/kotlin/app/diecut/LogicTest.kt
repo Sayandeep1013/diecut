@@ -41,6 +41,42 @@ class LogicTest {
     fun stepsHaveAFloor() = assertEquals(2, Grid.steps(5f, 10f, 2))
 }
 
+class SizesTest {
+    @Test
+    fun nearlyTheSameSizeIsOne() {
+        val s = Sizes.distinct(listOf(150f to 150f, 152f to 149f, 300f to 120f))
+        assertEquals(listOf(150f to 150f, 300f to 120f), s)
+    }
+
+    @Test
+    fun atMostThree() = assertEquals(3, Sizes.distinct(List(5) { (100f + it * 50) to 100f }).size)
+
+    @Test
+    fun emptySizesAreDropped() = assertEquals(listOf(100f to 80f), Sizes.distinct(listOf(0f to 0f, 100f to 80f)))
+
+    @Test
+    fun smallFacesGetTheFullDensity() =
+        assertEquals(2.5f, Sizes.scale(listOf(150f to 150f), 3f, 2.5f, 1_200_000f, 3_000_000f), 0.001f)
+
+    @Test
+    fun aBigFaceIsCapped() {
+        val u = Sizes.scale(listOf(400f to 800f), 3f, 2.5f, 1_200_000f, 10_000_000f)
+        assertTrue(400 * 800 * u * u <= 1_200_000f * 1.001f)
+    }
+
+    @Test
+    fun facesShareTheBudget() {
+        val sizes = listOf(350f to 500f, 700f to 250f, 400f to 400f)
+        val u = Sizes.scale(sizes, 3f, 2.5f, 1_200_000f, 1_500_000f)
+        val total = sizes.sumOf { (it.first * it.second * u * u).toDouble() }
+        assertTrue(total <= 1_500_000.0 * 1.001)
+        assertTrue(u < 2.5f)
+    }
+
+    @Test
+    fun theBudgetIsAScreenfulAndAHalfWithAMargin() = assertEquals(1080f * 2400 * 0.9f, Sizes.budget(1080, 2400), 1f)
+}
+
 class UpcomingTest {
     private val oct2 = java.time.LocalDate.of(2026, 10, 2)
 

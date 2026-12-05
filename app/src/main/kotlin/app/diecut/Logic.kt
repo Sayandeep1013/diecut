@@ -1,8 +1,10 @@
 package app.diecut
 
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 
 /** The pure arithmetic, kept free of Android so it can be unit tested. */
 object Timing {
@@ -15,6 +17,43 @@ object Timing {
         val (ow, oh) = old.split("x").map { it.toIntOrNull() ?: return true }
         return kotlin.math.abs(ow - w) > 4 || kotlin.math.abs(oh - h) > 4
     }
+}
+
+/**
+ * The sizes a widget is drawn at. A launcher shows a widget at a few sizes
+ * (on its side, on a folding phone's other screen), and a face drawn for one
+ * would be stretched to fit another, so each gets its own.
+ */
+object Sizes {
+    /** The launcher's [sizes] (w to h, dp), sizes within [near] dp of one already kept dropped, at most [cap]. */
+    fun distinct(sizes: List<Pair<Float, Float>>, cap: Int = 3, near: Float = 4f): List<Pair<Float, Float>> {
+        val kept = mutableListOf<Pair<Float, Float>>()
+        for (s in sizes) {
+            if (s.first <= 0f || s.second <= 0f) continue
+            if (kept.any { abs(it.first - s.first) <= near && abs(it.second - s.second) <= near }) continue
+            kept += s
+            if (kept.size == cap) break
+        }
+        return kept
+    }
+
+    /**
+     * Pixels per dp for faces of [sizes] (dp) drawn together: [density] but no
+     * more than [most], no face over [facePixels] pixels, and all of them
+     * together within [totalPixels], since a widget's bitmaps share one limit.
+     */
+    fun scale(sizes: List<Pair<Float, Float>>, density: Float, most: Float, facePixels: Float, totalPixels: Float): Float {
+        var u = min(density, most)
+        if (sizes.isEmpty()) return u
+        val biggest = sizes.maxOf { it.first * it.second }
+        val all = sizes.sumOf { (it.first * it.second).toDouble() }.toFloat()
+        u = min(u, sqrt(facePixels / biggest))
+        u = min(u, sqrt(totalPixels / all))
+        return u
+    }
+
+    /** How many bitmap pixels a widget may send: the system allows a screenful and a half (of 4-byte pixels); keep a margin. */
+    fun budget(screenWidth: Int, screenHeight: Int): Float = screenWidth.toFloat() * screenHeight * 1.5f * 0.6f
 }
 
 object Grid {

@@ -32,6 +32,15 @@ object Photos {
     } catch (e: Exception) {
         null
     }
+
+    /** [spec] with only the pictures still in app storage, on the same one where it can be. */
+    fun present(ctx: Context, spec: Spec): Spec {
+        val dir = Store.photoDir(ctx)
+        val kept = spec.photos.filter { File(dir, it).isFile }
+        if (kept.size == spec.photos.size) return spec
+        val index = kept.indexOf(spec.currentPhoto()).coerceAtLeast(0)
+        return spec.copy(photos = kept, photoIndex = index)
+    }
 }
 
 class AppEntry(val component: String, val label: String)

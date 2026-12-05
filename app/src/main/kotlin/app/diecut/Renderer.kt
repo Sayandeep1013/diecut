@@ -34,10 +34,9 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
-import kotlin.math.sqrt
 
-/** Something on the face that opens an app when tapped, in dp. */
-class Tap(val rect: RectF, val component: String)
+/** Something on the face that opens an app when tapped, in dp; [label] is what TalkBack says. */
+class Tap(val rect: RectF, val component: String, val label: String = "")
 
 /** Where a live clock sits over the face, in dp, and how big its type is. */
 class ClockPlace(val rect: RectF, val timeSize: Float, val dateSize: Float)
@@ -53,13 +52,10 @@ class Face(val bitmap: Bitmap, val u: Float, val taps: List<Tap>, val clock: Clo
 object Renderer {
 
     /** Most pixels a face may have: RemoteViews bitmaps go over IPC, and big ones fail silently. */
-    private const val MAX_PIXELS = 1_200_000f
+    const val MAX_PIXELS = 1_200_000f
 
-    /** Pixels per dp for a [w] x [h] dp face: no more than 2.5, and fewer for big ones. */
-    fun scale(ctx: Context, w: Float, h: Float): Float {
-        val u = min(ctx.resources.displayMetrics.density, 2.5f)
-        return min(u, sqrt(MAX_PIXELS / (w * h)))
-    }
+    /** Most pixels per dp a face is drawn at: sharper is not worth the bytes. */
+    const val MOST_SCALE = 2.5f
 
     fun render(ctx: Context, spec: Spec, w: Float, h: Float, u: Float, preview: Boolean): Face {
         val bmp = Bitmap.createBitmap(max(1, (w * u).roundToInt()), max(1, (h * u).roundToInt()), Bitmap.Config.ARGB_8888)
@@ -96,7 +92,7 @@ object Renderer {
         val dx = box.left
         val dy = box.top
         fun RectF.moved() = RectF(left + dx, top + dy, right + dx, bottom + dy)
-        return Face(bmp, u, taps.map { Tap(it.rect.moved(), it.component) }, clock?.let { ClockPlace(it.rect.moved(), it.timeSize, it.dateSize) }, party)
+        return Face(bmp, u, taps.map { Tap(it.rect.moved(), it.component, it.label) }, clock?.let { ClockPlace(it.rect.moved(), it.timeSize, it.dateSize) }, party)
     }
 
     /** Where in a [w] x [h] dp widget the shape goes. */
@@ -159,7 +155,9 @@ object Renderer {
 
     // ------------------------------------------------------------- content
 
-    private fun photo(ctx: Context, c: Canvas, spec: Spec, cut: Cut, u: Float, pal: Palette) {
+    private fun photo(ctx: Context, c: Canvas, given: Spec, cut: Cut, u: Float, pal: Palette) {
+        // Pictures that are gone (not restored onto a new phone, say) are passed over.
+        val spec = Photos.present(ctx, given)
         if (spec.photos.isEmpty()) {
             c.drawPath(cut.window, fill(mix(pal.paper, pal.ink, 0.1f)))
             centred(c, "Tap to add a photo", cut.safe, min(13f, cut.safe.width() / 11f), pal.ink, Typeface.DEFAULT)
@@ -339,7 +337,7 @@ object Renderer {
                 val shown = TextUtils.ellipsize(e.third, lp, cell.width() * 0.94f, TextUtils.TruncateAt.END).toString()
                 c.drawText(shown, cell.centerX(), icon.bottom + labelSize * 1.25f, lp)
             }
-            taps += Tap(cell, e.first)
+            taps += Tap(cell, e.first, e.third)
         }
         return taps
     }

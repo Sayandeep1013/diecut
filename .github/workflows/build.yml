@@ -48,18 +48,28 @@ jobs:
       - name: Unit tests
         run: gradle --no-daemon testReleaseUnitTest
 
-      - name: Build release APK
+      # The APK installs on a phone; the App Bundle (.aab) is what Google Play takes.
+      - name: Build release APK and App Bundle
         env:
           DIECUT_KEYSTORE_PASSWORD: ${{ secrets.DIECUT_KEYSTORE_PASSWORD }}
+          # Raise this repository variable if run numbers ever start again (a renamed workflow, a new repo).
+          DIECUT_VERSION_OFFSET: ${{ vars.DIECUT_VERSION_OFFSET }}
         run: |
-          gradle --no-daemon assembleRelease
+          gradle --no-daemon assembleRelease bundleRelease
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/diecut.apk"
-          ls -la "$RUNNER_TEMP/diecut.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/diecut.aab"
+          ls -la "$RUNNER_TEMP/diecut.apk" "$RUNNER_TEMP/diecut.aab"
 
       - uses: actions/upload-artifact@v4
         with:
           name: diecut-apk
           path: ${{ runner.temp }}/diecut.apk
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diecut-aab
+          path: ${{ runner.temp }}/diecut.aab
           if-no-files-found: error
 
       - name: Attach to release
@@ -69,4 +79,5 @@ jobs:
         # Named for the release (diecut-v1.2.0.apk); the "#label" form only changes the label.
         run: |
           cp "$RUNNER_TEMP/diecut.apk" "$RUNNER_TEMP/diecut-${GITHUB_REF_NAME}.apk"
-          gh release create "${GITHUB_REF_NAME}" "$RUNNER_TEMP/diecut-${GITHUB_REF_NAME}.apk" --title "Diecut ${GITHUB_REF_NAME#v}" --generate-notes
+          cp "$RUNNER_TEMP/diecut.aab" "$RUNNER_TEMP/diecut-${GITHUB_REF_NAME}.aab"
+          gh release create "${GITHUB_REF_NAME}" "$RUNNER_TEMP/diecut-${GITHUB_REF_NAME}.apk" "$RUNNER_TEMP/diecut-${GITHUB_REF_NAME}.aab" --title "Diecut ${GITHUB_REF_NAME#v}" --generate-notes

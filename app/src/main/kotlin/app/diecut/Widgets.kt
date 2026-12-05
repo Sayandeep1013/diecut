@@ -12,11 +12,13 @@ import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Bundle
 import android.provider.AlarmClock
+import android.util.SizeF
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
+import java.time.LocalDate
 
-/** The three widgets in the picker. They differ only in what they start as; the editor can change any of it. */
+/** The widgets in the picker. They differ only in what they start as; the editor can change any of it. */
 abstract class DiecutWidget : AppWidgetProvider() {
     override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
         // Also the periodic update (every half hour), when photos take turns.
@@ -34,6 +36,9 @@ abstract class DiecutWidget : AppWidgetProvider() {
     override fun onDeleted(ctx: Context, ids: IntArray) {
         for (id in ids) Store.delete(ctx, id)
     }
+
+    // Restored onto a new phone: the same widgets under new ids. onUpdate draws them next.
+    override fun onRestored(ctx: Context, oldIds: IntArray, newIds: IntArray) = Store.restore(ctx, oldIds, newIds)
 }
 
 class PhotoWidget : DiecutWidget()
@@ -98,10 +103,38 @@ object WidgetDraw {
         return w.toFloat() to h.toFloat()
     }
 
+    /**
+     * The sizes the launcher shows a widget at, in dp (upright and on its
+     * side, say), near-equal ones merged; the upright size when it says none.
+     */
+    fun sizes(ctx: Context, id: Int, content: Content): List<Pair<Float, Float>> {
+        val opts = AppWidgetManager.getInstance(ctx).getAppWidgetOptions(id)
+        @Suppress("DEPRECATION")
+        val given = opts.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES).orEmpty().map { it.width to it.height }
+        return Sizes.distinct(given).ifEmpty { listOf(size(ctx, id, content)) }
+    }
+
+    /**
+     * Draw a widget: a face for each size it is shown at, so none is
+     * stretched to fit another (a circle would become an oval). They share
+     * the bitmap limit, so several sizes are drawn a little less sharp.
+     */
     fun draw(ctx: Context, mgr: AppWidgetManager, id: Int) {
-        val spec = Store.spec(ctx, id)
-        val (w, h) = size(ctx, id, spec.content)
-        val u = Renderer.scale(ctx, w, h)
+        val spec = Photos.present(ctx, Store.spec(ctx, id))
+        val sizes = sizes(ctx, id, spec.content)
+        val dm = ctx.resources.displayMetrics
+        val u = Sizes.scale(sizes, dm.density, Renderer.MOST_SCALE, Renderer.MAX_PIXELS, Sizes.budget(dm.widthPixels, dm.heightPixels))
+        val said = describe(ctx, spec)
+        val views = if (sizes.size == 1) {
+            face(ctx, id, spec, sizes[0].first, sizes[0].second, u, said)
+        } else {
+            RemoteViews(sizes.associate { (w, h) -> SizeF(w, h) to face(ctx, id, spec, w, h, u, said) })
+        }
+        mgr.updateAppWidget(id, views)
+    }
+
+    /** One face of a widget at [w] x [h] dp, its clock and tap targets laid over it; [said] is what TalkBack reads. */
+    private fun face(ctx: Context, id: Int, spec: Spec, w: Float, h: Float, u: Float, said: String): RemoteViews {
         val views = RemoteViews(ctx.packageName, R.layout.widget)
         var party = false
         try {
@@ -119,13 +152,35 @@ object WidgetDraw {
                 } else {
                     place(views, view, tap.rect)
                     views.setOnClickPendingIntent(view, launch(ctx, id * 16 + i, tap.component))
+                    views.setContentDescription(view, tap.label.ifBlank { "Open app" })
                 }
             }
         } catch (e: Exception) {
-            // A face that cannot be drawn stays as it was.
+            // A face that cannot be drawn is left blank, and a tap still opens the editor.
         }
+        views.setContentDescription(R.id.face, said)
         views.setOnClickPendingIntent(R.id.face, if (party) celebrate(ctx, id) else faceTap(ctx, id, spec))
-        mgr.updateAppWidget(id, views)
+        return views
+    }
+
+    /** What a widget shows and what tapping it does, for TalkBack. */
+    fun describe(ctx: Context, spec: Spec): String = when (spec.content) {
+        Content.PHOTO -> when (spec.photos.size) {
+            0 -> "Photo widget, no photo yet. Opens the editor"
+            1 -> "Photo. Opens the editor"
+            else -> "Photo ${spec.photoIndex.mod(spec.photos.size) + 1} of ${spec.photos.size}. Shows the next photo"
+        }
+        Content.CLOCK -> "Clock. Opens your alarms"
+        Content.APPS -> if (spec.apps.isEmpty()) "Apps widget, no apps yet. Opens the editor" else "Apps widget. Opens the editor"
+        Content.DATES -> {
+            val g = Upcoming.groups(DayBook.forSpec(ctx, spec), LocalDate.now(), 1).firstOrNull()
+            when {
+                g == null -> "Dates widget, no dates yet. Opens the editor"
+                g.daysAway == 0 -> "Today is ${Upcoming.occasion(g.people)}. Opens the celebration"
+                g.daysAway == 1 -> "${Upcoming.occasion(g.people)} is tomorrow. Opens the editor"
+                else -> "${Upcoming.occasion(g.people)} in ${g.daysAway} days. Opens the editor"
+            }
+        }
     }
 
     private fun clock(views: RemoteViews, spec: Spec, face: Face, pal: Palette) {

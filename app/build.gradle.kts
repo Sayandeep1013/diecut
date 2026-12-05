@@ -15,9 +15,14 @@ android {
         applicationId = "app.diecut"
         minSdk = 31
         targetSdk = 36
-        // Each CI run installs over the last one.
-        versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
-        versionName = "1.0.0"
+        // Each CI run installs over the last one: the run number only goes up.
+        // If the numbering ever starts again (a renamed workflow, a new repo),
+        // DIECUT_VERSION_OFFSET (a repository variable) keeps the code above the last.
+        val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        versionCode = (System.getenv("DIECUT_VERSION_OFFSET")?.toIntOrNull() ?: 0) + run
+        // A v* tag names its release ("v1.2.0" is 1.2.0); other builds say which run they are.
+        val tag = System.getenv("GITHUB_REF_NAME")?.takeIf { System.getenv("GITHUB_REF_TYPE") == "tag" && it.startsWith("v") }
+        versionName = tag?.removePrefix("v") ?: "1.0.0-dev.$run"
     }
 
     signingConfigs {
