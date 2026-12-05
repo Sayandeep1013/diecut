@@ -148,26 +148,59 @@ class UpcomingTest {
         assertEquals(SizeClass.SMALL, Classes.of(200f, 160f))
         assertEquals(SizeClass.SMALL, Classes.of(0f, 0f))
     }
+}
+
+class TapsTest {
+    private fun photos(n: Int) = List(n) { "p$it.jpg" }
 
     @Test
-    fun aPieceCatchesOnTheMiddle() {
-        // Its centre (0.49) is near the card's middle line, so it lands on it.
-        val r = Nudge.move(0.24f, 0.1f, 0.5f, 0.3f, 0f, 0f, 1f)
-        assertEquals(0.25f, r[0], 1e-5f)
-        assertEquals(0.5f, r[4], 1e-5f)
-        // Off by more than the catch, it stays where it was put and no guide shows.
-        val free = Nudge.move(0.1f, 0.1f, 0.5f, 0.3f, 0.07f, 0f, 1f, near = 0f)
-        assertEquals(0.17f, free[0], 1e-5f)
-        assertTrue(free[4].isNaN())
+    fun anEmptyPhotoOpensThePicker() =
+        assertEquals(Act.Editor(Start.PHOTOS), Taps.face(Widget(Kind.PHOTO), 0, 0, false))
+
+    @Test
+    fun severalPhotosOnTapShowTheNext() =
+        assertEquals(Act.Next, Taps.face(Widget(Kind.PHOTO, photos = photos(2), change = Change.TAP), 2, 0, false))
+
+    @Test
+    fun onePhotoOrATimedChangeOpensTheEditor() {
+        assertEquals(Act.Editor(Start.NONE), Taps.face(Widget(Kind.PHOTO, photos = photos(1), change = Change.TAP), 1, 0, false))
+        assertEquals(Act.Editor(Start.NONE), Taps.face(Widget(Kind.PHOTO, photos = photos(3), change = Change.DAY), 3, 0, false))
     }
 
     @Test
-    fun aPieceStaysOnTheCard() {
-        // Dragged far past the right edge, it stops at it.
-        val r = Nudge.move(0.6f, 0.2f, 0.3f, 0.3f, 0.9f, 0f, 1f, near = 0f)
-        assertEquals(0.7f, r[0], 1e-5f)
-        // Pinched very small, it keeps a size you can still grab; grown past the card, it is the card.
-        assertEquals(0.08f, Nudge.move(0.4f, 0.4f, 0.2f, 0.2f, 0f, 0f, 0.01f, near = 0f)[2], 1e-5f)
-        assertEquals(1f, Nudge.move(0.4f, 0.4f, 0.2f, 0.2f, 0f, 0f, 10f, near = 0f)[2], 1e-5f)
+    fun missingPhotosCountAsNone() =
+        assertEquals(Act.Editor(Start.PHOTOS), Taps.face(Widget(Kind.PHOTO, photos = photos(3)), 0, 0, false))
+
+    @Test
+    fun aClockOpensTheAlarms() = assertEquals(Act.Alarms, Taps.face(Widget(Kind.CLOCK), 0, 0, false))
+
+    @Test
+    fun aCountdownCelebratesOnTheDay() {
+        assertEquals(Act.Celebrate, Taps.face(Widget(Kind.COUNTDOWN), 0, 0, true))
+        assertEquals(Act.Editor(Start.DATES), Taps.face(Widget(Kind.COUNTDOWN), 0, 0, false))
+    }
+
+    @Test
+    fun aNoteOpensItsWords() = assertEquals(Act.Editor(Start.NOTE), Taps.face(Widget(Kind.NOTE), 0, 0, false))
+
+    @Test
+    fun appsOpenTheListOnlyWhenEmpty() {
+        assertEquals(Act.Editor(Start.APPS), Taps.face(Widget(Kind.APPS), 0, 0, false))
+        assertEquals(Act.Editor(Start.NONE), Taps.face(Widget(Kind.APPS, apps = listOf("a/.A")), 0, 1, false))
+    }
+}
+
+class ContrastTest {
+    @Test
+    fun blackOnWhiteIsTwentyOne() = assertEquals(21.0, Contrast.ratio(0xFF000000.toInt(), 0xFFFFFFFF.toInt()), 0.01)
+
+    @Test
+    fun theSameColourIsOne() = assertEquals(1.0, Contrast.ratio(0xFF808080.toInt(), 0xFF808080.toInt()), 0.001)
+
+    @Test
+    fun theFixedAccentsRead() {
+        // Mustard paper with its deep red, post red paper with its light mustard.
+        assertTrue(Contrast.ratio(0xFFE2B13C.toInt(), 0xFF96281E.toInt()) >= 3.0)
+        assertTrue(Contrast.ratio(0xFFC8402F.toInt(), 0xFFFFD66E.toInt()) >= 3.0)
     }
 }

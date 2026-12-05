@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
+import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.provider.MediaStore
 import java.io.File
@@ -33,19 +34,15 @@ object Photos {
         null
     }
 
-    /** [content] with only the pictures still in app storage, on the same one where it can be. */
-    fun present(ctx: Context, content: PieceContent): PieceContent {
-        if (content.photos.isEmpty()) return content
+    /** [w] with only the pictures still in app storage, on the same one where it can be. */
+    fun present(ctx: Context, w: Widget): Widget {
+        if (w.photos.isEmpty()) return w
         val dir = Store.photoDir(ctx)
-        val kept = content.photos.filter { File(dir, it).isFile }
-        if (kept.size == content.photos.size) return content
-        val index = kept.indexOf(content.currentPhoto()).coerceAtLeast(0)
-        return content.copy(photos = kept, photoIndex = index)
+        val kept = w.photos.filter { File(dir, it).isFile }
+        if (kept.size == w.photos.size) return w
+        val index = kept.indexOf(w.currentPhoto()).coerceAtLeast(0)
+        return w.copy(photos = kept, photoIndex = index)
     }
-
-    /** [state] with every piece's missing pictures dropped. */
-    fun present(ctx: Context, state: WidgetState): WidgetState =
-        state.copy(content = state.content.mapValues { (_, c) -> present(ctx, c) })
 }
 
 class AppEntry(val component: String, val label: String)
@@ -80,9 +77,20 @@ object Apps {
         return (picked + launchable(ctx).map { it.component }).distinct().take(4)
     }
 
-    fun icon(ctx: Context, component: String) = try {
-        ctx.packageManager.getActivityIcon(ComponentName.unflattenFromString(component)!!)
+    fun icon(ctx: Context, component: String): Drawable? = try {
+        ComponentName.unflattenFromString(component)?.let { ctx.packageManager.getActivityIcon(it) }
     } catch (e: Exception) {
         null
+    }
+
+    /** The app's name as the launcher shows it, or its package name if it is gone. */
+    fun label(ctx: Context, component: String): String {
+        val cn = ComponentName.unflattenFromString(component) ?: return component
+        return try {
+            val pm = ctx.packageManager
+            pm.getActivityInfo(cn, 0).loadLabel(pm).toString()
+        } catch (e: Exception) {
+            cn.packageName
+        }
     }
 }

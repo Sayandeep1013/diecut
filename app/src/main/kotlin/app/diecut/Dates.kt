@@ -59,10 +59,10 @@ object DayBook {
 
     fun newId(): String = UUID.randomUUID().toString()
 
-    /** The dates a countdown follows: all of them, or the ones chosen for it. */
-    fun forContent(ctx: Context, content: PieceContent?): List<Day> {
+    /** The dates a countdown widget follows: all of them, or the ones chosen for it. */
+    fun forWidget(ctx: Context, w: Widget?): List<Day> {
         val all = all(ctx)
-        return if (content == null || content.allDates) all else all.filter { it.id in content.dates }
+        return if (w == null || w.allDates) all else all.filter { it.id in w.dates }
     }
 }
 

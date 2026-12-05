@@ -70,38 +70,39 @@ object Classes {
     }
 }
 
-/**
- * Moving a piece in the editor, in fractions of the card. A piece's centre
- * and edges catch on the card's centre lines and on its margins.
- */
-object Nudge {
-    /** The lines a piece's centre and edges catch on. */
-    val lines = floatArrayOf(0.06f, 0.5f, 0.94f)
-
-    /** The line [v] is within [near] of, or null. */
-    fun snap(v: Float, near: Float, targets: FloatArray = lines): Float? = targets.filter { abs(it - v) <= near }.minByOrNull { abs(it - v) }
-
+/** What a tap on a placed widget's face does: the table in docs/DESIGN.md. */
+object Taps {
     /**
-     * A box ([x], [y], [w], [h]) moved by [dx], [dy] and scaled by [zoom]
-     * about its centre, kept on the card and no smaller than [least].
-     * Returns x, y, w, h, and the guide lines it caught on (NaN for none).
+     * For [w], showing [photos] photos (those still on the phone) and [apps]
+     * apps (those still installed); [today] is someone's day.
      */
-    fun move(x: Float, y: Float, w: Float, h: Float, dx: Float, dy: Float, zoom: Float, near: Float = 0.02f, least: Float = 0.08f): FloatArray {
-        val nw = (w * zoom).coerceIn(least, 1f)
-        val nh = (h * zoom).coerceIn(least, 1f)
-        var cx = x + w / 2 + dx
-        var cy = y + h / 2 + dy
-        var gx = Float.NaN
-        var gy = Float.NaN
-        snap(cx, near)?.let { cx = it; gx = it }
-        if (gx.isNaN()) snap(cx - nw / 2, near)?.let { cx = it + nw / 2; gx = it }
-        if (gx.isNaN()) snap(cx + nw / 2, near)?.let { cx = it - nw / 2; gx = it }
-        snap(cy, near)?.let { cy = it; gy = it }
-        if (gy.isNaN()) snap(cy - nh / 2, near)?.let { cy = it + nh / 2; gy = it }
-        if (gy.isNaN()) snap(cy + nh / 2, near)?.let { cy = it - nh / 2; gy = it }
-        val nx = (cx - nw / 2).coerceIn(0f, 1f - nw)
-        val ny = (cy - nh / 2).coerceIn(0f, 1f - nh)
-        return floatArrayOf(nx, ny, nw, nh, gx, gy)
+    fun face(w: Widget, photos: Int, apps: Int, today: Boolean): Act = when (w.kind) {
+        Kind.PHOTO -> when {
+            photos == 0 -> Act.Editor(Start.PHOTOS)
+            photos >= 2 && w.change == Change.TAP -> Act.Next
+            else -> Act.Editor(Start.NONE)
+        }
+        Kind.CLOCK -> Act.Alarms
+        Kind.COUNTDOWN -> if (today) Act.Celebrate else Act.Editor(Start.DATES)
+        Kind.NOTE -> Act.Editor(Start.NOTE)
+        Kind.APPS -> if (apps == 0) Act.Editor(Start.APPS) else Act.Editor(Start.NONE)
+    }
+}
+
+/** How legible one colour is on another (WCAG contrast ratio, 1 to 21). Colours are ARGB ints; alpha is ignored. */
+object Contrast {
+    private fun channel(v: Int): Double {
+        val c = v / 255.0
+        return if (c <= 0.03928) c / 12.92 else Math.pow((c + 0.055) / 1.055, 2.4)
+    }
+
+    fun luminance(color: Int): Double =
+        0.2126 * channel((color shr 16) and 0xFF) + 0.7152 * channel((color shr 8) and 0xFF) + 0.0722 * channel(color and 0xFF)
+
+    fun ratio(a: Int, b: Int): Double {
+        val la = luminance(a)
+        val lb = luminance(b)
+        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
     }
 }
 
@@ -134,7 +135,7 @@ data class Day(
     val name: String,
     val month: Int,
     val day: Int,
-    val kind: Kind = Kind.BIRTHDAY,
+    val kind: Day.Kind = Day.Kind.BIRTHDAY,
     /** What to remember to say on the day. */
     val message: String = "",
     /** The contact it came from ("lookup key|type"), so an import is not repeated. */
