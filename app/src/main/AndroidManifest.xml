@@ -18,7 +18,7 @@
         android:allowBackup="true"
         android:dataExtractionRules="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
-        android:label="Diecut"
+        android:label="${appLabel}"
         android:supportsRtl="true"
         android:theme="@style/Theme.Diecut">
 
@@ -43,51 +43,51 @@
         </activity>
 
         <receiver
-            android:name=".PhotoWidget"
+            android:name=".SmallWidget"
             android:exported="false"
-            android:label="Diecut photo">
+            android:label="Diecut small">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/widget_photo_info" />
+                android:resource="@xml/widget_small_info" />
         </receiver>
 
         <receiver
-            android:name=".ClockWidget"
+            android:name=".WideWidget"
             android:exported="false"
-            android:label="Diecut clock">
+            android:label="Diecut wide">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/widget_clock_info" />
+                android:resource="@xml/widget_wide_info" />
         </receiver>
 
         <receiver
-            android:name=".AppsWidget"
+            android:name=".LargeWidget"
             android:exported="false"
-            android:label="Diecut apps">
+            android:label="Diecut large">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/widget_apps_info" />
+                android:resource="@xml/widget_large_info" />
         </receiver>
 
         <receiver
-            android:name=".DatesWidget"
+            android:name=".TallWidget"
             android:exported="false"
-            android:label="Diecut dates">
+            android:label="Diecut tall">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/widget_dates_info" />
+                android:resource="@xml/widget_tall_info" />
         </receiver>
 
         <receiver

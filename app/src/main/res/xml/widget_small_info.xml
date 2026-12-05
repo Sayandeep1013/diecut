@@ -9,8 +9,8 @@
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen"
     android:initialLayout="@layout/widget"
-    android:previewImage="@drawable/widget_preview_photo"
-    android:description="@string/widget_photo"
+    android:previewImage="@drawable/widget_preview_clock"
+    android:description="@string/widget_small"
     android:updatePeriodMillis="1800000"
     android:configure="app.diecut.EditorActivity"
     android:widgetFeatures="reconfigurable|configuration_optional" />

@@ -24,6 +24,7 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
 import android.text.format.DateFormat
+import android.util.LruCache
 import java.io.File
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -35,19 +36,44 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-/** Something on the face that opens an app when tapped, in dp; [label] is what TalkBack says. */
-class Tap(val rect: RectF, val component: String, val label: String = "")
+/** What a tap on part of a widget does. */
+sealed interface Act {
+    data class App(val component: String) : Act
+    data class Next(val piece: String) : Act
+    data object Alarms : Act
+    data object Calendar : Act
+    data object Editor : Act
+    data object Celebrate : Act
+}
 
-/** Where a live clock sits over the face, in dp, and how big its type is. */
-class ClockPlace(val rect: RectF, val timeSize: Float, val dateSize: Float)
-
-/** A drawn widget: the picture, and what the RemoteViews lay over it ([party]: confetti, it is someone's day). */
-class Face(val bitmap: Bitmap, val u: Float, val taps: List<Tap>, val clock: ClockPlace?, val party: Boolean = false)
+/** Part of the face that does something when tapped, in dp; [label] is what TalkBack says. */
+class Tap(val rect: RectF, val act: Act, val label: String)
 
 /**
- * Draws a widget's face: the shape is one bitmap, and the wallpaper shows
- * through wherever the shape cuts in. The app's previews use the same code,
- * with [Face] extras (the time) drawn into the picture instead of laid over it.
+ * A clock or date the system keeps current, laid over the face: where it
+ * sits (dp), in which font and colour, and how big its type is.
+ */
+class Live(
+    val rect: RectF,
+    val font: Font,
+    val analogue: Boolean,
+    val showTime: Boolean,
+    val showDate: Boolean,
+    val timeSize: Float,
+    val dateSize: Float,
+    val color: Int,
+    val format: String,
+)
+
+/** A drawn widget: the picture, and what the RemoteViews lay over it ([party]: confetti, it is someone's day). */
+class Face(val bitmap: Bitmap, val u: Float, val taps: List<Tap>, val lives: List<Live>, val party: Boolean, val act: Act)
+
+/**
+ * Draws a widget's face: the card is one bitmap, and the wallpaper shows
+ * through wherever it cuts in. Each piece is drawn into a slot: the card's
+ * window when it fills the card, otherwise its own box (cut to its own shape
+ * if it has one). The app's previews use the same code, with the clocks drawn
+ * into the picture instead of laid over it.
  */
 object Renderer {
 
@@ -57,51 +83,154 @@ object Renderer {
     /** Most pixels per dp a face is drawn at: sharper is not worth the bytes. */
     const val MOST_SCALE = 2.5f
 
-    fun render(ctx: Context, spec: Spec, w: Float, h: Float, u: Float, preview: Boolean): Face {
+    private class Drawn(val taps: MutableList<Tap> = mutableListOf(), val lives: MutableList<Live> = mutableListOf(), var party: Boolean = false)
+
+    fun render(ctx: Context, state: WidgetState, w: Float, h: Float, u: Float, preview: Boolean): Face {
         val bmp = Bitmap.createBitmap(max(1, (w * u).roundToInt()), max(1, (h * u).roundToInt()), Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.scale(u, u)
-        val pal = Palettes.resolve(ctx, spec.palette)
-        // The shape fills the widget, or (apps that fit) only as much of it as the icons need.
-        val box = box(spec, w, h)
+        val cls = Classes.of(w, h)
+        val design = state.design
+        val pieces = design.pieces(cls)
+        val single = design.single(cls)
+        val pal = Palettes.resolve(ctx, design.card.palette)
+        // The card fills the widget, or (apps that fit) only as much of it as the icons need.
+        val box = box(state, single, w, h)
         c.translate(box.left, box.top)
-        val cut = spec.shape.cut(box.width(), box.height(), cells(spec, box.width(), box.height()))
+        val cut = design.card.shape.cut(box.width(), box.height(), cells(state, single, box.width(), box.height()))
         c.drawPath(cut.outline, fill(pal.paper))
         cut.band?.let { c.drawPath(it, fill(pal.ink)) }
-        var taps = emptyList<Tap>()
-        var clock: ClockPlace? = null
-        var party = false
-        when (spec.content) {
-            Content.PHOTO -> photo(ctx, c, spec, cut, u, pal)
-            Content.CLOCK -> {
-                ground(c, cut, pal)
-                // A film's clock sits in its middle frame.
-                val safe = cut.frames?.let { it[it.size / 2] } ?: cut.safe
-                clock = if (spec.clock == ClockStyle.ANALOGUE) analogue(c, safe, pal, preview) else digital(ctx, c, spec, safe, pal, preview)
-            }
-            Content.DATES -> {
-                ground(c, cut, pal)
-                party = dates(ctx, c, spec, cut.frames?.let { it[it.size / 2] } ?: cut.safe, pal)
-            }
-            Content.APPS -> {
-                // Plain paper under the icons, as in the preview (a film still has its frames).
-                if (cut.frames != null) ground(c, cut, pal)
-                taps = apps(ctx, c, spec, cut, u, pal)
-            }
+        if (pieces.none { it.fill }) ground(c, cut, pal)
+        val out = Drawn()
+        for (piece in pieces) {
+            if (piece.fill) filled(ctx, c, state, piece, cut, u, pal, preview, out)
+            else placed(ctx, c, state, piece, box.width(), box.height(), u, pal, preview, out)
+        }
+        val act = when {
+            out.party -> Act.Celebrate
+            single != null && single.kind == PieceKind.PHOTO && state.of(single).photos.size > 1 -> Act.Next(single.id)
+            single?.kind == PieceKind.CLOCK -> Act.Alarms
+            else -> Act.Editor
         }
         val dx = box.left
         val dy = box.top
         fun RectF.moved() = RectF(left + dx, top + dy, right + dx, bottom + dy)
-        return Face(bmp, u, taps.map { Tap(it.rect.moved(), it.component, it.label) }, clock?.let { ClockPlace(it.rect.moved(), it.timeSize, it.dateSize) }, party)
+        return Face(
+            bmp, u,
+            out.taps.map { Tap(it.rect.moved(), it.act, it.label) },
+            out.lives.map { Live(it.rect.moved(), it.font, it.analogue, it.showTime, it.showDate, it.timeSize, it.dateSize, it.color, it.format) },
+            out.party, act,
+        )
     }
 
-    /** Where in a [w] x [h] dp widget the shape goes. */
-    fun box(spec: Spec, w: Float, h: Float): RectF {
-        val n = spec.apps.size
-        if (spec.content != Content.APPS || !spec.fit || n == 0) return RectF(0f, 0f, w, h)
+    /** A piece that fills the card's window: drawn as the one-piece widgets always were. */
+    private fun filled(ctx: Context, c: Canvas, state: WidgetState, piece: Piece, cut: Cut, u: Float, pal: Palette, preview: Boolean, out: Drawn) {
+        val content = state.of(piece)
+        // A film's clock or countdown sits in its middle frame.
+        val middle = cut.frames?.let { it[it.size / 2] } ?: cut.safe
+        when (piece.kind) {
+            PieceKind.PHOTO -> photo(ctx, c, content, cut, u, pal)
+            PieceKind.CLOCK -> {
+                ground(c, cut, pal)
+                out.lives += clock(ctx, c, piece, middle, pal, preview)
+            }
+            PieceKind.DATE -> {
+                ground(c, cut, pal)
+                out.lives += date(ctx, c, piece, middle, pal, preview)
+            }
+            PieceKind.DATES -> {
+                ground(c, cut, pal)
+                if (dates(ctx, c, content, middle, pal)) out.party = true
+            }
+            PieceKind.APPS -> {
+                // Plain paper under the icons, as in the preview (a film still has its frames).
+                if (cut.frames != null) ground(c, cut, pal)
+                out.taps += apps(ctx, c, piece, content, cut, u, pal)
+            }
+            PieceKind.TEXT -> {
+                ground(c, cut, pal)
+                words(ctx, c, piece, content, middle, pal)
+            }
+        }
+    }
+
+    /** A piece in its own box on the card, turned and cut as it says. */
+    private fun placed(ctx: Context, c: Canvas, state: WidgetState, piece: Piece, bw: Float, bh: Float, u: Float, pal: Palette, preview: Boolean, out: Drawn) {
+        val r = RectF(piece.x * bw, piece.y * bh, (piece.x + piece.w) * bw, (piece.y + piece.h) * bh)
+        if (r.width() < 2f || r.height() < 2f) return
+        val content = state.of(piece)
+        val turn = if (piece.turns) piece.rotation else 0f
+        c.save()
+        if (turn != 0f) c.rotate(turn, r.centerX(), r.centerY())
+        val slot = piece.cut?.let { shape ->
+            // A piece cut to a shape of its own is a scrap of paper laid on the card.
+            val own = shape.cut(r.width(), r.height(), if (shape == Shape.FILM) Shape.filmFits(max(r.width(), r.height()), min(r.width(), r.height()), 1f) else 1)
+            val m = Matrix().apply { setTranslate(r.left, r.top) }
+            val moved = Cut(
+                Path(own.outline).apply { transform(m) },
+                Path(own.window).apply { transform(m) },
+                RectF(own.windowRect).apply { offset(r.left, r.top) },
+                RectF(own.safe).apply { offset(r.left, r.top) },
+                own.band?.let { b -> Path(b).apply { transform(m) } },
+                own.frames?.map { f -> RectF(f).apply { offset(r.left, r.top) } },
+            )
+            c.drawPath(moved.outline, fill(mix(pal.paper, pal.ink, 0.06f)).apply { setShadowLayer(3f, 0f, 1.2f, 0x40000000) })
+            moved.band?.let { b -> c.drawPath(b, fill(pal.ink)) }
+            moved
+        } ?: Cut(Shape.rect(r), Shape.rect(r), r, r)
+        val safe = slot.frames?.let { it[it.size / 2] } ?: slot.safe
+        val label: String
+        val act: Act?
+        when (piece.kind) {
+            PieceKind.PHOTO -> {
+                photo(ctx, c, content, slot, u, pal)
+                label = "Photo"
+                act = if (content.photos.size > 1) Act.Next(piece.id) else null
+            }
+            PieceKind.CLOCK -> {
+                out.lives += clock(ctx, c, piece, safe, pal, preview)
+                label = "Clock"; act = Act.Alarms
+            }
+            PieceKind.DATE -> {
+                out.lives += date(ctx, c, piece, safe, pal, preview)
+                label = "Today's date"; act = Act.Calendar
+            }
+            PieceKind.DATES -> {
+                val today = dates(ctx, c, content, safe, pal)
+                if (today) out.party = true
+                label = "Countdown"; act = if (today) Act.Celebrate else null
+            }
+            PieceKind.APPS -> {
+                // Each app is its own tap; the turn only changes where the icons are drawn, so taps are their boxes.
+                out.taps += apps(ctx, c, piece, content, slot, u, pal).map { t -> Tap(turned(t.rect, turn, r), t.act, t.label) }
+                label = ""; act = null
+            }
+            PieceKind.TEXT -> {
+                words(ctx, c, piece, content, safe, pal)
+                label = ""; act = null
+            }
+        }
+        c.restore()
+        if (act != null) out.taps += Tap(turned(r, turn, r), act, label)
+    }
+
+    /** [rect] turned [degrees] about [about]'s centre: the box around it. */
+    private fun turned(rect: RectF, degrees: Float, about: RectF): RectF {
+        if (degrees == 0f) return RectF(rect)
+        val out = RectF(rect)
+        Matrix().apply { setRotate(degrees, about.centerX(), about.centerY()) }.mapRect(out)
+        return out
+    }
+
+    /** Where in a [w] x [h] dp widget the card goes. */
+    fun box(state: WidgetState, single: Piece?, w: Float, h: Float): RectF {
+        if (single == null || single.kind != PieceKind.APPS || !single.fit) return RectF(0f, 0f, w, h)
+        val n = state.of(single).apps.size
+        if (n == 0) return RectF(0f, 0f, w, h)
+        val shape = state.design.card.shape
         var bw: Float
         var bh: Float
-        if (spec.shape == Shape.FILM) {
+        if (shape == Shape.FILM) {
             // Exactly a frame per app, along the widget's long side.
             if (w >= h) {
                 bw = min(w, Shape.filmLength(h, n, 1f)); bh = h
@@ -110,15 +239,15 @@ object Renderer {
             }
         } else {
             // Like a dock: each app gets a square cell as big as the widget
-            // allows, and the shape is as long as those cells, so it grows
+            // allows, and the card is as long as those cells, so it grows
             // with every app added until it fills the widget.
             val m = min(w, h) * 0.08f
-            val labelH = if (spec.labels) labelSize(w - 2 * m, h - 2 * m) * 1.6f else 0f
+            val labelH = if (single.labels) labelSize(w - 2 * m, h - 2 * m) * 1.6f else 0f
             val fit = Grid.fit(n, w - 2 * m, h - 2 * m, labelH)
             val side = min(fit.cellW, fit.cellH - labelH)
             bw = min(w, fit.cols * side + 2 * m)
             bh = min(h, fit.rows * (side + labelH) + 2 * m)
-            when (spec.shape) {
+            when (shape) {
                 // Round shapes want to be square.
                 Shape.CIRCLE, Shape.SCALLOP -> { val s = min(max(bw, bh), min(w, h)); bw = s; bh = s }
                 // Room for the notches.
@@ -130,17 +259,19 @@ object Renderer {
         return RectF((w - bw) / 2, (h - bh) / 2, (w + bw) / 2, (h + bh) / 2)
     }
 
-    /** How many frames a film of [w] x [h] dp has: one per app, or as many as fill it (photos take turns along it). */
-    fun cells(spec: Spec, w: Float, h: Float): Int {
-        if (spec.shape != Shape.FILM) return 1
-        val aspect = if (spec.content == Content.PHOTO) 1.3f else 1f
+    /** How many frames a film card of [w] x [h] dp has: one per app, or as many as fill it (photos take turns along it). */
+    fun cells(state: WidgetState, single: Piece?, w: Float, h: Float): Int {
+        if (state.design.card.shape != Shape.FILM) return 1
+        val aspect = if (single?.kind == PieceKind.PHOTO) 1.3f else 1f
         val fits = Shape.filmFits(max(w, h), min(w, h), aspect)
-        return if (spec.content == Content.APPS) max(1, if (spec.fit) spec.apps.size else max(spec.apps.size, fits)) else fits
+        if (single == null || single.kind != PieceKind.APPS) return fits
+        val n = state.of(single).apps.size
+        return max(1, if (single.fit) n else max(n, fits))
     }
 
     private fun labelSize(w: Float, h: Float) = (min(w, h) * 0.075f).coerceIn(8f, 12f)
 
-    /** A small picture of [shape] for the editor's shape row. */
+    /** A small picture of [shape] for the editor's shape rows. */
     fun thumb(ctx: Context, shape: Shape, palette: String, w: Float, h: Float, u: Float): Bitmap {
         val bmp = Bitmap.createBitmap((w * u).roundToInt(), (h * u).roundToInt(), Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
@@ -153,12 +284,12 @@ object Renderer {
         return bmp
     }
 
-    // ------------------------------------------------------------- content
+    // ------------------------------------------------------------- pieces
 
-    private fun photo(ctx: Context, c: Canvas, given: Spec, cut: Cut, u: Float, pal: Palette) {
+    private fun photo(ctx: Context, c: Canvas, given: PieceContent, cut: Cut, u: Float, pal: Palette) {
         // Pictures that are gone (not restored onto a new phone, say) are passed over.
-        val spec = Photos.present(ctx, given)
-        if (spec.photos.isEmpty()) {
+        val content = Photos.present(ctx, given)
+        if (content.photos.isEmpty()) {
             c.drawPath(cut.window, fill(mix(pal.paper, pal.ink, 0.1f)))
             centred(c, "Tap to add a photo", cut.safe, min(13f, cut.safe.width() / 11f), pal.ink, Typeface.DEFAULT)
             return
@@ -166,14 +297,14 @@ object Renderer {
         val frames = cut.frames
         if (frames == null) {
             val win = cut.windowRect
-            val pic = load(File(Store.photoDir(ctx), spec.currentPhoto()!!), (max(win.width(), win.height()) * u).roundToInt())
+            val pic = load(File(Store.photoDir(ctx), content.currentPhoto()!!), (max(win.width(), win.height()) * u).roundToInt())
             picture(c, pic, win, cut.window, pal)
             return
         }
         // A film: the photos one after another along it, starting with the current one.
         val cache = HashMap<String, Bitmap?>()
         for ((i, f) in frames.withIndex()) {
-            val name = spec.photos[(spec.photoIndex + i).mod(spec.photos.size)]
+            val name = content.photos[(content.photoIndex + i).mod(content.photos.size)]
             val pic = cache.getOrPut(name) { load(File(Store.photoDir(ctx), name), (max(f.width(), f.height()) * u).roundToInt()) }
             picture(c, pic, f, Path().apply { addRoundRect(f, 2f, 2f, Path.Direction.CW) }, pal)
         }
@@ -195,6 +326,11 @@ object Renderer {
         })
     }
 
+    /** Pictures already decoded, so dragging a piece in the editor doesn't decode its photo every frame. */
+    private val decoded = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+    }
+
     /** A picture decoded at about [size] px on its short side (saved upright when it was copied in). */
     fun load(f: File, size: Int): Bitmap? = try {
         if (!f.isFile) null else {
@@ -202,41 +338,48 @@ object Renderer {
             BitmapFactory.decodeFile(f.path, bounds)
             var sample = 1
             while (min(bounds.outWidth, bounds.outHeight) / (sample * 2) >= size) sample *= 2
-            BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample })
+            val key = "${f.path}@$sample"
+            decoded.get(key) ?: BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample })?.also { decoded.put(key, it) }
         }
     } catch (e: Exception) {
         null
     }
 
-    private fun digital(ctx: Context, c: Canvas, spec: Spec, safe: RectF, pal: Palette, preview: Boolean): ClockPlace {
-        val face = Typeface.create(spec.clock.family, Typeface.NORMAL)
+    /** A clock in [safe]: digital, or analogue with its ticks on the face and the hands laid over it. */
+    private fun clock(ctx: Context, c: Canvas, piece: Piece, safe: RectF, pal: Palette, preview: Boolean): Live {
+        val ink = pal.of(piece.color)
+        return if (piece.analogue) analogue(c, piece, safe, ink, preview) else digital(ctx, c, piece, safe, ink, preview)
+    }
+
+    private fun digital(ctx: Context, c: Canvas, piece: Piece, safe: RectF, ink: Int, preview: Boolean): Live {
+        val face = piece.font.typeface(ctx)
         val probe = Paint().apply { typeface = face; textSize = 100f }
         val perSize = probe.measureText("00:00") / 100f
         var size = safe.width() * 0.9f / perSize
-        size = min(size, safe.height() * if (spec.showDate) 0.5f else 0.64f)
-        val dateSize = if (spec.showDate) max(8f, size * 0.2f) else 0f
+        size = min(size, safe.height() * if (piece.showDate) 0.5f else 0.64f)
+        val dateSize = if (piece.showDate) max(8f, size * 0.2f) else 0f
         if (preview) {
             val time = DateFormat.format(if (DateFormat.is24HourFormat(ctx)) "H:mm" else "h:mm", Date()).toString()
-            val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = face; textSize = size; color = pal.ink; textAlign = Paint.Align.CENTER }
-            val dp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); textSize = dateSize; color = pal.ink; textAlign = Paint.Align.CENTER }
+            val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = face; textSize = size; color = ink; textAlign = Paint.Align.CENTER }
+            val dp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = face; textSize = dateSize; color = ink; textAlign = Paint.Align.CENTER }
             val tfm = tp.fontMetrics
             val dfm = dp.fontMetrics
             val th = tfm.descent - tfm.ascent
-            val dh = if (spec.showDate) dfm.descent - dfm.ascent else 0f
+            val dh = if (piece.showDate) dfm.descent - dfm.ascent else 0f
             val top = safe.centerY() - (th + dh) / 2
             c.drawText(time, safe.centerX(), top - tfm.ascent, tp)
-            if (spec.showDate) c.drawText(DateFormat.format("EEE d MMM", Date()).toString(), safe.centerX(), top + th - dfm.ascent, dp)
+            if (piece.showDate) c.drawText(DateFormat.format("EEE d MMM", Date()).toString(), safe.centerX(), top + th - dfm.ascent, dp)
         }
-        return ClockPlace(RectF(safe), size, dateSize)
+        return Live(RectF(safe), piece.font, false, true, piece.showDate, size, dateSize, ink, "EEE d MMM")
     }
 
-    private fun analogue(c: Canvas, safe: RectF, pal: Palette, preview: Boolean): ClockPlace {
+    private fun analogue(c: Canvas, piece: Piece, safe: RectF, ink: Int, preview: Boolean): Live {
         val side = min(safe.width(), safe.height())
         val box = RectF(safe.centerX() - side / 2, safe.centerY() - side / 2, safe.centerX() + side / 2, safe.centerY() + side / 2)
         val r = side / 2
         val cx = box.centerX()
         val cy = box.centerY()
-        val tick = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pal.ink; strokeCap = Paint.Cap.ROUND; style = Paint.Style.STROKE }
+        val tick = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; strokeCap = Paint.Cap.ROUND; style = Paint.Style.STROKE }
         for (i in 0 until 12) {
             val a = Math.PI * 2 * i / 12
             val major = i % 3 == 0
@@ -250,10 +393,25 @@ object Renderer {
             val now = Calendar.getInstance()
             val minutes = now.get(Calendar.MINUTE) + now.get(Calendar.SECOND) / 60f
             val hours = now.get(Calendar.HOUR) + minutes / 60f
-            hand(c, cx, cy, r, hours * 30f, Hand.HOUR, pal.ink)
-            hand(c, cx, cy, r, minutes * 6f, Hand.MINUTE, pal.ink)
+            hand(c, cx, cy, r, hours * 30f, Hand.HOUR, ink)
+            hand(c, cx, cy, r, minutes * 6f, Hand.MINUTE, ink)
         }
-        return ClockPlace(box, 0f, 0f)
+        return Live(box, piece.font, true, false, false, 0f, 0f, ink, "")
+    }
+
+    /** Today's date in [safe], in the piece's pattern and font, as big as fits. */
+    private fun date(ctx: Context, c: Canvas, piece: Piece, safe: RectF, pal: Palette, preview: Boolean): Live {
+        val ink = pal.of(piece.color)
+        val face = piece.font.typeface(ctx)
+        // Sized for the widest the date gets ("Wed 30 Sep"), so it never outgrows its box.
+        val sample = DateFormat.format(piece.format, Date()).toString().replace(Regex("\\d"), "0") + "0"
+        val size = min(fitSize(sample, face, safe.width() * 0.92f), safe.height() * 0.72f).coerceAtLeast(6f)
+        if (preview) {
+            val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = face; textSize = size; color = ink; textAlign = Paint.Align.CENTER }
+            val fm = tp.fontMetrics
+            c.drawText(DateFormat.format(piece.format, Date()).toString(), safe.centerX(), safe.centerY() - (fm.ascent + fm.descent) / 2, tp)
+        }
+        return Live(RectF(safe), piece.font, false, false, true, 0f, size, ink, piece.format)
     }
 
     enum class Hand(val length: Float, val width: Float) { HOUR(0.5f, 0.075f), MINUTE(0.74f, 0.05f) }
@@ -289,10 +447,10 @@ object Renderer {
         return Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888).apply { density = max(1, (px * 160 / side).toInt()) }
     }
 
-    private fun apps(ctx: Context, c: Canvas, spec: Spec, cut: Cut, u: Float, pal: Palette): List<Tap> {
+    private fun apps(ctx: Context, c: Canvas, piece: Piece, content: PieceContent, cut: Cut, u: Float, pal: Palette): List<Tap> {
         val safe = cut.safe
         val pm = ctx.packageManager
-        val entries = spec.apps.mapNotNull { flat ->
+        val entries = content.apps.mapNotNull { flat ->
             val cn = ComponentName.unflattenFromString(flat) ?: return@mapNotNull null
             val info = try { pm.getActivityInfo(cn, 0) } catch (e: Exception) { return@mapNotNull null }
             Triple(flat, info.loadIcon(pm), info.loadLabel(pm).toString())
@@ -302,8 +460,8 @@ object Renderer {
             return emptyList()
         }
         val frames = cut.frames
-        val labelSize = if (!spec.labels) 0f else if (frames != null) labelSize(frames[0].width(), frames[0].height()) * 0.85f else labelSize(safe.width(), safe.height())
-        val labelH = if (spec.labels) labelSize * 1.6f else 0f
+        val labelSize = if (!piece.labels) 0f else if (frames != null) labelSize(frames[0].width(), frames[0].height()) * 0.85f else labelSize(safe.width(), safe.height())
+        val labelH = if (piece.labels) labelSize * 1.6f else 0f
         val fit = Grid.fit(entries.size, safe.width(), safe.height(), labelH)
         val lp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = labelSize; color = pal.ink; textAlign = Paint.Align.CENTER
@@ -331,26 +489,62 @@ object Renderer {
             c.save()
             c.scale(1 / u, 1 / u)
             val px = Rect((icon.left * u).roundToInt(), (icon.top * u).roundToInt(), (icon.right * u).roundToInt(), (icon.bottom * u).roundToInt())
-            if (spec.mono) mono(c, e.second, px, pal) else e.second.apply { bounds = px }.draw(c)
+            if (piece.mono) mono(c, e.second, px, pal) else e.second.apply { bounds = px }.draw(c)
             c.restore()
-            if (spec.labels) {
+            if (piece.labels) {
                 val shown = TextUtils.ellipsize(e.third, lp, cell.width() * 0.94f, TextUtils.TruncateAt.END).toString()
                 c.drawText(shown, cell.centerX(), icon.bottom + labelSize * 1.25f, lp)
             }
-            taps += Tap(cell, e.first, e.third)
+            taps += Tap(cell, Act.App(e.first), e.third)
         }
         return taps
+    }
+
+    /** A piece's words in [r], wrapped and as big as fits; a hint when there are none yet. */
+    private fun words(ctx: Context, c: Canvas, piece: Piece, content: PieceContent, r: RectF, pal: Palette) {
+        val text = content.text.trim()
+        if (text.isEmpty()) {
+            centred(c, "Tap to write", r, min(13f, r.width() / 8f), pal.ink, Typeface.DEFAULT)
+            return
+        }
+        val face = piece.font.typeface(ctx)
+        val align = when (piece.align) {
+            Align.START -> Layout.Alignment.ALIGN_NORMAL
+            Align.CENTER -> Layout.Alignment.ALIGN_CENTER
+            Align.END -> Layout.Alignment.ALIGN_OPPOSITE
+        }
+        val width = max(1, r.width().toInt())
+        val longest = text.split(Regex("\\s+"))
+        fun paint(size: Float) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size; typeface = face; color = pal.of(piece.color) }
+        fun lay(size: Float) = StaticLayout.Builder.obtain(text, 0, text.length, paint(size), width)
+            .setAlignment(align).setIncludePad(false).build()
+        fun fits(size: Float): Boolean {
+            val p = paint(size)
+            return lay(size).height <= r.height() && longest.all { p.measureText(it) <= r.width() }
+        }
+        // The biggest size that fits, found by halving.
+        var lo = 4f
+        var hi = min(r.height(), 120f)
+        repeat(14) {
+            val mid = (lo + hi) / 2
+            if (fits(mid)) lo = mid else hi = mid
+        }
+        val l = lay(lo)
+        c.save()
+        c.translate(r.left, r.centerY() - l.height / 2f)
+        l.draw(c)
+        c.restore()
     }
 
     private class Line(val text: String, val size: Float, val face: Typeface, val color: Int, val lines: Int = 1)
 
     /**
-     * The next date and how far off it is. Tall widgets list the ones after
+     * The next date and how far off it is. Tall boxes list the ones after
      * it; wide ones put the count on the left. On the day it says so, with
      * any message saved for it. Returns whether today is someone's day.
      */
-    private fun dates(ctx: Context, c: Canvas, spec: Spec, safe: RectF, pal: Palette): Boolean {
-        val groups = Upcoming.groups(DayBook.forSpec(ctx, spec), LocalDate.now(), 4)
+    private fun dates(ctx: Context, c: Canvas, content: PieceContent, safe: RectF, pal: Palette): Boolean {
+        val groups = Upcoming.groups(DayBook.forContent(ctx, content), LocalDate.now(), 4)
         if (groups.isEmpty()) {
             centred(c, "Tap to add dates", safe, min(13f, safe.width() / 10f), pal.ink, Typeface.DEFAULT)
             return false
@@ -359,7 +553,7 @@ object Renderer {
         val light = Typeface.create("sans-serif-light", Typeface.NORMAL)
         val medium = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         val italic = Typeface.create(Typeface.SERIF, Typeface.ITALIC)
-        val soft = (pal.ink and 0x00FFFFFF) or (0xB0 shl 24)
+        val soft = pal.of(Role.SOFT)
         val big = when (g.daysAway) { 0 -> "Today"; 1 -> "Tomorrow"; else -> "${g.daysAway}" }
         val under = if (g.daysAway > 1) "days to go" else ""
         val note = if (g.daysAway == 0) g.people.map { it.message.trim() }.filter { it.isNotEmpty() }.joinToString("\n") else ""
@@ -382,7 +576,7 @@ object Renderer {
             ), Layout.Alignment.ALIGN_NORMAL)
             return g.daysAway == 0
         }
-        // Stacked; a tall widget lists the dates after it along the foot.
+        // Stacked; a tall box lists the dates after it along the foot.
         val small = (min(safe.width(), safe.height()) * 0.075f).coerceIn(8.5f, 14f)
         val rest = if (safe.height() >= 190f) groups.drop(1).take(3) else emptyList()
         val rowH = small * 2f

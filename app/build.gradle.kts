@@ -38,7 +38,13 @@ android {
     }
 
     buildTypes {
+        // For debugging on the phone: readable stack traces, and it installs beside the real app.
+        debug {
+            applicationIdSuffix = ".debug"
+            manifestPlaceholders["appLabel"] = "Diecut (debug)"
+        }
         release {
+            manifestPlaceholders["appLabel"] = "Diecut"
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

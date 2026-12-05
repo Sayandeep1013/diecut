@@ -136,4 +136,38 @@ class UpcomingTest {
     @Test
     fun aSpecialDayIsItsName() =
         assertEquals("Trip to Goa", Upcoming.occasion(listOf(Day("a", "Trip to Goa", 12, 20, Day.Kind.SPECIAL))))
+
+    @Test
+    fun sizesFallIntoTheirClasses() {
+        assertEquals(SizeClass.SMALL, Classes.of(150f, 150f))
+        assertEquals(SizeClass.WIDE, Classes.of(320f, 150f))
+        assertEquals(SizeClass.WIDE, Classes.of(330f, 80f))
+        assertEquals(SizeClass.TALL, Classes.of(150f, 320f))
+        assertEquals(SizeClass.LARGE, Classes.of(320f, 300f))
+        // Nearly square but small is still small.
+        assertEquals(SizeClass.SMALL, Classes.of(200f, 160f))
+        assertEquals(SizeClass.SMALL, Classes.of(0f, 0f))
+    }
+
+    @Test
+    fun aPieceCatchesOnTheMiddle() {
+        // Its centre (0.49) is near the card's middle line, so it lands on it.
+        val r = Nudge.move(0.24f, 0.1f, 0.5f, 0.3f, 0f, 0f, 1f)
+        assertEquals(0.25f, r[0], 1e-5f)
+        assertEquals(0.5f, r[4], 1e-5f)
+        // Off by more than the catch, it stays where it was put and no guide shows.
+        val free = Nudge.move(0.1f, 0.1f, 0.5f, 0.3f, 0.07f, 0f, 1f, near = 0f)
+        assertEquals(0.17f, free[0], 1e-5f)
+        assertTrue(free[4].isNaN())
+    }
+
+    @Test
+    fun aPieceStaysOnTheCard() {
+        // Dragged far past the right edge, it stops at it.
+        val r = Nudge.move(0.6f, 0.2f, 0.3f, 0.3f, 0.9f, 0f, 1f, near = 0f)
+        assertEquals(0.7f, r[0], 1e-5f)
+        // Pinched very small, it keeps a size you can still grab; grown past the card, it is the card.
+        assertEquals(0.08f, Nudge.move(0.4f, 0.4f, 0.2f, 0.2f, 0f, 0f, 0.01f, near = 0f)[2], 1e-5f)
+        assertEquals(1f, Nudge.move(0.4f, 0.4f, 0.2f, 0.2f, 0f, 0f, 10f, near = 0f)[2], 1e-5f)
+    }
 }

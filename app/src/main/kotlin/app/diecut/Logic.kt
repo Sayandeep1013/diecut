@@ -56,6 +56,55 @@ object Sizes {
     fun budget(screenWidth: Int, screenHeight: Int): Float = screenWidth.toFloat() * screenHeight * 1.5f * 0.6f
 }
 
+/** Which of the four size classes a widget of [w] x [h] dp is: long ones wide or tall, big ones large. */
+object Classes {
+    fun of(w: Float, h: Float): SizeClass {
+        if (w <= 0f || h <= 0f) return SizeClass.SMALL
+        val aspect = w / h
+        return when {
+            aspect >= 1.45f -> SizeClass.WIDE
+            aspect <= 0.69f -> SizeClass.TALL
+            min(w, h) >= 220f -> SizeClass.LARGE
+            else -> SizeClass.SMALL
+        }
+    }
+}
+
+/**
+ * Moving a piece in the editor, in fractions of the card. A piece's centre
+ * and edges catch on the card's centre lines and on its margins.
+ */
+object Nudge {
+    /** The lines a piece's centre and edges catch on. */
+    val lines = floatArrayOf(0.06f, 0.5f, 0.94f)
+
+    /** The line [v] is within [near] of, or null. */
+    fun snap(v: Float, near: Float, targets: FloatArray = lines): Float? = targets.filter { abs(it - v) <= near }.minByOrNull { abs(it - v) }
+
+    /**
+     * A box ([x], [y], [w], [h]) moved by [dx], [dy] and scaled by [zoom]
+     * about its centre, kept on the card and no smaller than [least].
+     * Returns x, y, w, h, and the guide lines it caught on (NaN for none).
+     */
+    fun move(x: Float, y: Float, w: Float, h: Float, dx: Float, dy: Float, zoom: Float, near: Float = 0.02f, least: Float = 0.08f): FloatArray {
+        val nw = (w * zoom).coerceIn(least, 1f)
+        val nh = (h * zoom).coerceIn(least, 1f)
+        var cx = x + w / 2 + dx
+        var cy = y + h / 2 + dy
+        var gx = Float.NaN
+        var gy = Float.NaN
+        snap(cx, near)?.let { cx = it; gx = it }
+        if (gx.isNaN()) snap(cx - nw / 2, near)?.let { cx = it + nw / 2; gx = it }
+        if (gx.isNaN()) snap(cx + nw / 2, near)?.let { cx = it - nw / 2; gx = it }
+        snap(cy, near)?.let { cy = it; gy = it }
+        if (gy.isNaN()) snap(cy - nh / 2, near)?.let { cy = it + nh / 2; gy = it }
+        if (gy.isNaN()) snap(cy + nh / 2, near)?.let { cy = it - nh / 2; gy = it }
+        val nx = (cx - nw / 2).coerceIn(0f, 1f - nw)
+        val ny = (cy - nh / 2).coerceIn(0f, 1f - nh)
+        return floatArrayOf(nx, ny, nw, nh, gx, gy)
+    }
+}
+
 object Grid {
     class Fit(val cols: Int, val rows: Int, val cellW: Float, val cellH: Float, val icon: Float)
 

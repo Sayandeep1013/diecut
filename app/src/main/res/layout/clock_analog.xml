@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A live analogue clock: its hands are bitmaps drawn to match the face, which has the ticks. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <AnalogClock
+        android:id="@+id/clock_analog"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_gravity="top|start" />
+</FrameLayout>

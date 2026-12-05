@@ -3,6 +3,7 @@ package app.diecut
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.appwidget.AppWidgetProviderInfo
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -10,6 +11,7 @@ import android.content.Intent
 import android.graphics.RectF
 import android.graphics.drawable.Icon
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.AlarmClock
 import android.util.SizeF
@@ -17,8 +19,9 @@ import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import java.time.LocalDate
+import kotlin.math.min
 
-/** The widgets in the picker. They differ only in what they start as; the editor can change any of it. */
+/** The widgets in the picker, one for each size class. Any design can go in any of them. */
 abstract class DiecutWidget : AppWidgetProvider() {
     override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
         // Also the periodic update (every half hour), when photos take turns.
@@ -37,16 +40,16 @@ abstract class DiecutWidget : AppWidgetProvider() {
         for (id in ids) Store.delete(ctx, id)
     }
 
+    override fun onEnabled(ctx: Context) = DayAlarms.schedule(ctx)
+
     // Restored onto a new phone: the same widgets under new ids. onUpdate draws them next.
     override fun onRestored(ctx: Context, oldIds: IntArray, newIds: IntArray) = Store.restore(ctx, oldIds, newIds)
 }
 
-class PhotoWidget : DiecutWidget()
-class ClockWidget : DiecutWidget()
-class AppsWidget : DiecutWidget()
-class DatesWidget : DiecutWidget() {
-    override fun onEnabled(ctx: Context) = DayAlarms.schedule(ctx)
-}
+class SmallWidget : DiecutWidget()
+class WideWidget : DiecutWidget()
+class LargeWidget : DiecutWidget()
+class TallWidget : DiecutWidget()
 
 /** Taps that change a widget without opening anything (the next photo), and pin callbacks. */
 class TapReceiver : BroadcastReceiver() {
@@ -55,34 +58,54 @@ class TapReceiver : BroadcastReceiver() {
         if (id == AppWidgetManager.INVALID_APPWIDGET_ID) return
         when (intent.action) {
             ACTION_NEXT -> {
-                Store.next(ctx, id)
+                Store.next(ctx, id, intent.getStringExtra(EXTRA_PIECE) ?: return)
                 WidgetDraw.draw(ctx, AppWidgetManager.getInstance(ctx), id)
             }
-            ACTION_PINNED -> Store.setPending(ctx, id)
+            ACTION_PINNED -> {
+                // Added from the gallery: it starts as the design picked there.
+                Templates.byId(intent.getStringExtra(EXTRA_TEMPLATE))?.let { t ->
+                    Store.put(ctx, id, Templates.state(ctx, t))
+                    WidgetDraw.draw(ctx, AppWidgetManager.getInstance(ctx), id)
+                }
+                Store.setPending(ctx, id)
+            }
         }
     }
 
     companion object {
         const val ACTION_NEXT = "app.diecut.NEXT"
         const val ACTION_PINNED = "app.diecut.PINNED"
+        const val EXTRA_PIECE = "piece"
+        const val EXTRA_TEMPLATE = "template"
     }
 }
 
 object WidgetDraw {
-    val providers = listOf(PhotoWidget::class.java, ClockWidget::class.java, AppsWidget::class.java, DatesWidget::class.java)
-
-    private val taps = intArrayOf(R.id.tap0, R.id.tap1, R.id.tap2, R.id.tap3, R.id.tap4, R.id.tap5, R.id.tap6, R.id.tap7)
-
-    private val times = mapOf(
-        ClockStyle.LIGHT to R.id.time_light,
-        ClockStyle.BOLD to R.id.time_bold,
-        ClockStyle.SERIF to R.id.time_serif,
-        ClockStyle.CONDENSED to R.id.time_condensed,
+    val providers: Map<SizeClass, Class<*>> = linkedMapOf(
+        SizeClass.SMALL to SmallWidget::class.java,
+        SizeClass.WIDE to WideWidget::class.java,
+        SizeClass.LARGE to LargeWidget::class.java,
+        SizeClass.TALL to TallWidget::class.java,
     )
+
+    private val taps = intArrayOf(
+        R.id.tap0, R.id.tap1, R.id.tap2, R.id.tap3, R.id.tap4, R.id.tap5,
+        R.id.tap6, R.id.tap7, R.id.tap8, R.id.tap9, R.id.tap10, R.id.tap11,
+    )
+
+    /** The small layout a live clock or date in [font] is added from: a font has to be named in a layout to reach the launcher. */
+    fun clockLayout(font: Font): Int = when (font) {
+        Font.SANS -> R.layout.clock_sans
+        Font.LIGHT -> R.layout.clock_light
+        Font.BOLD -> R.layout.clock_bold
+        Font.SERIF -> R.layout.clock_serif
+        Font.CONDENSED -> R.layout.clock_condensed
+        Font.TYPEWRITER -> R.layout.clock_typewriter
+    }
 
     fun allIds(ctx: Context): List<Int> {
         val mgr = AppWidgetManager.getInstance(ctx)
-        return providers.flatMap { mgr.getAppWidgetIds(ComponentName(ctx, it)).toList() }
+        return providers.values.flatMap { mgr.getAppWidgetIds(ComponentName(ctx, it)).toList() }
     }
 
     fun drawAll(ctx: Context) {
@@ -90,28 +113,24 @@ object WidgetDraw {
         for (id in allIds(ctx)) draw(ctx, mgr, id)
     }
 
-    /** A widget's size in dp: portrait width x height, as the launcher reports it. */
-    fun size(ctx: Context, id: Int, content: Content): Pair<Float, Float> {
+    /** A widget's size in dp: portrait width x height, as the launcher reports it, or its size class's. */
+    fun size(ctx: Context, id: Int): Pair<Float, Float> {
         val opts = AppWidgetManager.getInstance(ctx).getAppWidgetOptions(id)
-        val (dw, dh) = when (content) {
-            Content.APPS -> 300 to 90
-            Content.DATES -> 150 to 150
-            else -> 150 to 150
-        }
-        val w = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).takeIf { it > 0 } ?: dw
-        val h = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT).takeIf { it > 0 } ?: dh
-        return w.toFloat() to h.toFloat()
+        val cls = Store.classOf(ctx, id)
+        val w = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).takeIf { it > 0 }?.toFloat() ?: cls.w
+        val h = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT).takeIf { it > 0 }?.toFloat() ?: cls.h
+        return w to h
     }
 
     /**
      * The sizes the launcher shows a widget at, in dp (upright and on its
      * side, say), near-equal ones merged; the upright size when it says none.
      */
-    fun sizes(ctx: Context, id: Int, content: Content): List<Pair<Float, Float>> {
+    fun sizes(ctx: Context, id: Int): List<Pair<Float, Float>> {
         val opts = AppWidgetManager.getInstance(ctx).getAppWidgetOptions(id)
         @Suppress("DEPRECATION")
         val given = opts.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES).orEmpty().map { it.width to it.height }
-        return Sizes.distinct(given).ifEmpty { listOf(size(ctx, id, content)) }
+        return Sizes.distinct(given).ifEmpty { listOf(size(ctx, id)) }
     }
 
     /**
@@ -120,96 +139,112 @@ object WidgetDraw {
      * the bitmap limit, so several sizes are drawn a little less sharp.
      */
     fun draw(ctx: Context, mgr: AppWidgetManager, id: Int) {
-        val spec = Photos.present(ctx, Store.spec(ctx, id))
-        val sizes = sizes(ctx, id, spec.content)
+        val state = Photos.present(ctx, Store.state(ctx, id))
+        val sizes = sizes(ctx, id)
         val dm = ctx.resources.displayMetrics
         val u = Sizes.scale(sizes, dm.density, Renderer.MOST_SCALE, Renderer.MAX_PIXELS, Sizes.budget(dm.widthPixels, dm.heightPixels))
-        val said = describe(ctx, spec)
         val views = if (sizes.size == 1) {
-            face(ctx, id, spec, sizes[0].first, sizes[0].second, u, said)
+            views(ctx, id, state, sizes[0].first, sizes[0].second, u)
         } else {
-            RemoteViews(sizes.associate { (w, h) -> SizeF(w, h) to face(ctx, id, spec, w, h, u, said) })
+            RemoteViews(sizes.associate { (w, h) -> SizeF(w, h) to views(ctx, id, state, w, h, u) })
         }
         mgr.updateAppWidget(id, views)
     }
 
-    /** One face of a widget at [w] x [h] dp, its clock and tap targets laid over it; [said] is what TalkBack reads. */
-    private fun face(ctx: Context, id: Int, spec: Spec, w: Float, h: Float, u: Float, said: String): RemoteViews {
+    /**
+     * One face of a widget at [w] x [h] dp, its clocks and tap targets laid
+     * over it. Without an [id] (the widget picker's preview) nothing is tappable.
+     */
+    private fun views(ctx: Context, id: Int?, state: WidgetState, w: Float, h: Float, u: Float): RemoteViews {
         val views = RemoteViews(ctx.packageName, R.layout.widget)
-        var party = false
+        // A view the launcher keeps between updates is updated in place: the live clocks start again from none.
+        views.removeAllViews(R.id.live)
+        var act: Act = Act.Editor
         try {
-            val face = Renderer.render(ctx, spec, w, h, u, preview = false)
+            val face = Renderer.render(ctx, state, w, h, u, preview = false)
             views.setImageViewBitmap(R.id.face, face.bitmap)
-            clock(views, spec, face, Palettes.resolve(ctx, spec.palette))
+            for (l in face.lives) live(ctx, views, l, face.u)
             // Confetti falls on someone's day: an animated drawable the launcher keeps playing.
             views.setViewVisibility(R.id.confetti, if (face.party && w < h * 1.8f) View.VISIBLE else View.GONE)
             views.setViewVisibility(R.id.confetti_wide, if (face.party && w >= h * 1.8f) View.VISIBLE else View.GONE)
-            party = face.party
+            act = face.act
             for ((i, view) in taps.withIndex()) {
                 val tap = face.taps.getOrNull(i)
-                if (tap == null) {
+                if (tap == null || id == null) {
                     views.setViewVisibility(view, View.GONE)
                 } else {
                     place(views, view, tap.rect)
-                    views.setOnClickPendingIntent(view, launch(ctx, id * 16 + i, tap.component))
-                    views.setContentDescription(view, tap.label.ifBlank { "Open app" })
+                    views.setOnClickPendingIntent(view, pending(ctx, id, i, tap.act))
+                    views.setContentDescription(view, tap.label.ifBlank { "Open" })
                 }
             }
         } catch (e: Exception) {
             // A face that cannot be drawn is left blank, and a tap still opens the editor.
         }
-        views.setContentDescription(R.id.face, said)
-        views.setOnClickPendingIntent(R.id.face, if (party) celebrate(ctx, id) else faceTap(ctx, id, spec))
+        views.setContentDescription(R.id.face, describe(ctx, state, Classes.of(w, h)))
+        if (id != null) views.setOnClickPendingIntent(R.id.face, pending(ctx, id, 16, act))
         return views
     }
 
-    /** What a widget shows and what tapping it does, for TalkBack. */
-    fun describe(ctx: Context, spec: Spec): String = when (spec.content) {
-        Content.PHOTO -> when (spec.photos.size) {
-            0 -> "Photo widget, no photo yet. Opens the editor"
-            1 -> "Photo. Opens the editor"
-            else -> "Photo ${spec.photoIndex.mod(spec.photos.size) + 1} of ${spec.photos.size}. Shows the next photo"
-        }
-        Content.CLOCK -> "Clock. Opens your alarms"
-        Content.APPS -> if (spec.apps.isEmpty()) "Apps widget, no apps yet. Opens the editor" else "Apps widget. Opens the editor"
-        Content.DATES -> {
-            val g = Upcoming.groups(DayBook.forSpec(ctx, spec), LocalDate.now(), 1).firstOrNull()
-            when {
-                g == null -> "Dates widget, no dates yet. Opens the editor"
-                g.daysAway == 0 -> "Today is ${Upcoming.occasion(g.people)}. Opens the celebration"
-                g.daysAway == 1 -> "${Upcoming.occasion(g.people)} is tomorrow. Opens the editor"
-                else -> "${Upcoming.occasion(g.people)} in ${g.daysAway} days. Opens the editor"
-            }
-        }
-    }
-
-    private fun clock(views: RemoteViews, spec: Spec, face: Face, pal: Palette) {
-        views.setViewVisibility(R.id.clock_box, View.GONE)
-        views.setViewVisibility(R.id.clock_analog, View.GONE)
-        val place = face.clock ?: return
-        if (spec.clock == ClockStyle.ANALOGUE) {
+    /** A live clock or date: its own small layout, in its font, moved onto the place drawn for it. */
+    private fun live(ctx: Context, views: RemoteViews, l: Live, u: Float) {
+        val dip = TypedValue.COMPLEX_UNIT_DIP
+        if (l.analogue) {
             // The hands are bitmaps the system turns; the ticks are on the face.
-            val side = place.rect.width()
-            place(views, R.id.clock_analog, place.rect)
-            views.setIcon(R.id.clock_analog, "setDial", Icon.createWithBitmap(Renderer.dialBitmap(side)))
-            views.setIcon(R.id.clock_analog, "setHourHand", Icon.createWithBitmap(Renderer.handBitmap(side, face.u, Renderer.Hand.HOUR, pal.ink)))
-            views.setIcon(R.id.clock_analog, "setMinuteHand", Icon.createWithBitmap(Renderer.handBitmap(side, face.u, Renderer.Hand.MINUTE, pal.ink)))
+            val v = RemoteViews(ctx.packageName, R.layout.clock_analog)
+            val side = l.rect.width()
+            place(v, R.id.clock_analog, l.rect)
+            v.setIcon(R.id.clock_analog, "setDial", Icon.createWithBitmap(Renderer.dialBitmap(side)))
+            v.setIcon(R.id.clock_analog, "setHourHand", Icon.createWithBitmap(Renderer.handBitmap(side, u, Renderer.Hand.HOUR, l.color)))
+            v.setIcon(R.id.clock_analog, "setMinuteHand", Icon.createWithBitmap(Renderer.handBitmap(side, u, Renderer.Hand.MINUTE, l.color)))
+            views.addView(R.id.live, v)
             return
         }
-        place(views, R.id.clock_box, place.rect)
-        val dip = TypedValue.COMPLEX_UNIT_DIP
-        for ((style, view) in times) {
-            if (style == spec.clock) {
-                views.setViewVisibility(view, View.VISIBLE)
-                views.setTextViewTextSize(view, dip, place.timeSize)
-                views.setTextColor(view, pal.ink)
-            } else {
-                views.setViewVisibility(view, View.GONE)
+        val v = RemoteViews(ctx.packageName, clockLayout(l.font))
+        place(v, R.id.clock_box, l.rect)
+        if (l.showTime) {
+            v.setViewVisibility(R.id.time, View.VISIBLE)
+            v.setTextViewTextSize(R.id.time, dip, l.timeSize)
+            v.setTextColor(R.id.time, l.color)
+        }
+        if (l.showDate) {
+            v.setViewVisibility(R.id.date, View.VISIBLE)
+            v.setTextViewTextSize(R.id.date, dip, l.dateSize)
+            v.setTextColor(R.id.date, l.color)
+            v.setCharSequence(R.id.date, "setFormat12Hour", l.format)
+            v.setCharSequence(R.id.date, "setFormat24Hour", l.format)
+        }
+        views.addView(R.id.live, v)
+    }
+
+    /** What a widget shows and what tapping it does, for TalkBack. */
+    fun describe(ctx: Context, state: WidgetState, cls: SizeClass): String {
+        val single = state.design.single(cls)
+        if (single == null) {
+            val what = state.design.pieces(cls).joinToString(", ") { it.kind.label.lowercase() }
+            return "${state.design.name.ifBlank { "Diecut" }}: $what. Opens the editor"
+        }
+        val c = state.of(single)
+        return when (single.kind) {
+            PieceKind.PHOTO -> when (c.photos.size) {
+                0 -> "Photo widget, no photo yet. Opens the editor"
+                1 -> "Photo. Opens the editor"
+                else -> "Photo ${c.photoIndex.mod(c.photos.size) + 1} of ${c.photos.size}. Shows the next photo"
+            }
+            PieceKind.CLOCK -> "Clock. Opens your alarms"
+            PieceKind.DATE -> "Today's date. Opens the editor"
+            PieceKind.TEXT -> if (c.text.isBlank()) "Note, empty. Opens the editor" else "Note: ${c.text}. Opens the editor"
+            PieceKind.APPS -> if (c.apps.isEmpty()) "Apps widget, no apps yet. Opens the editor" else "Apps widget. Opens the editor"
+            PieceKind.DATES -> {
+                val g = Upcoming.groups(DayBook.forContent(ctx, c), LocalDate.now(), 1).firstOrNull()
+                when {
+                    g == null -> "Dates widget, no dates yet. Opens the editor"
+                    g.daysAway == 0 -> "Today is ${Upcoming.occasion(g.people)}. Opens the celebration"
+                    g.daysAway == 1 -> "${Upcoming.occasion(g.people)} is tomorrow. Opens the editor"
+                    else -> "${Upcoming.occasion(g.people)} in ${g.daysAway} days. Opens the editor"
+                }
             }
         }
-        views.setViewVisibility(R.id.date, if (spec.showDate) View.VISIBLE else View.GONE)
-        views.setTextViewTextSize(R.id.date, dip, place.dateSize)
-        views.setTextColor(R.id.date, pal.ink)
     }
 
     /** Move [view] over [r] (dp): Android 12 and later can, so taps land where things are drawn. */
@@ -222,40 +257,65 @@ object WidgetDraw {
         views.setViewLayoutMargin(view, RemoteViews.MARGIN_TOP, r.top, dip)
     }
 
-    private fun faceTap(ctx: Context, id: Int, spec: Spec): PendingIntent = when {
-        spec.content == Content.PHOTO && spec.photos.size > 1 -> PendingIntent.getBroadcast(
-            ctx, id * 16 + 8,
-            Intent(ctx, TapReceiver::class.java).setAction(TapReceiver.ACTION_NEXT).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        spec.content == Content.CLOCK -> PendingIntent.getActivity(
-            ctx, id * 16 + 9,
-            Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        else -> editor(ctx, id)
+    /** What [act] does for widget [id]; [slot] keeps each tap's intent apart. */
+    private fun pending(ctx: Context, id: Int, slot: Int, act: Act): PendingIntent {
+        val code = id * 32 + slot
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        return when (act) {
+            is Act.App -> {
+                val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                    .setComponent(ComponentName.unflattenFromString(act.component))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                PendingIntent.getActivity(ctx, code, i, flags)
+            }
+            is Act.Next -> PendingIntent.getBroadcast(
+                ctx, code,
+                Intent(ctx, TapReceiver::class.java).setAction(TapReceiver.ACTION_NEXT)
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).putExtra(TapReceiver.EXTRA_PIECE, act.piece),
+                flags,
+            )
+            Act.Alarms -> PendingIntent.getActivity(ctx, code, Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags)
+            Act.Calendar -> PendingIntent.getActivity(
+                ctx, code,
+                Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                flags,
+            )
+            Act.Celebrate -> PendingIntent.getActivity(
+                ctx, code,
+                Intent(ctx, CelebrateActivity::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                flags,
+            )
+            Act.Editor -> PendingIntent.getActivity(ctx, code, editorIntent(ctx, id), flags)
+        }
     }
-
-    private fun celebrate(ctx: Context, id: Int): PendingIntent = PendingIntent.getActivity(
-        ctx, id * 16 + 11,
-        Intent(ctx, CelebrateActivity::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-    )
-
-    fun editor(ctx: Context, id: Int): PendingIntent = PendingIntent.getActivity(
-        ctx, id * 16 + 10, editorIntent(ctx, id),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-    )
 
     fun editorIntent(ctx: Context, id: Int): Intent = Intent(ctx, EditorActivity::class.java)
         .setData(Uri.parse("diecut://widget/$id"))
         .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-    private fun launch(ctx: Context, code: Int, component: String): PendingIntent {
-        val cn = ComponentName.unflattenFromString(component)
-        val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(cn)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-        return PendingIntent.getActivity(ctx, code, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    /**
+     * On Android 15 and later the widget picker can show a widget drawn by
+     * the app itself, in the person's own wallpaper colours. The system
+     * limits how often, so it is done once for each version of the app.
+     */
+    fun publishPreviews(ctx: Context) {
+        if (Build.VERSION.SDK_INT < 35) return
+        val prefs = ctx.getSharedPreferences("previews", Context.MODE_PRIVATE)
+        val version = ctx.packageManager.getPackageInfo(ctx.packageName, 0).longVersionCode
+        if (prefs.getLong("version", -1L) == version) return
+        val mgr = AppWidgetManager.getInstance(ctx)
+        val u = min(ctx.resources.displayMetrics.density, 2f)
+        var all = true
+        for ((cls, provider) in providers) {
+            val state = Templates.state(ctx, Templates.showcase(cls))
+            val done = try {
+                mgr.setWidgetPreview(ComponentName(ctx, provider), AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN, views(ctx, null, state, cls.w, cls.h, u))
+            } catch (e: Exception) {
+                false
+            }
+            all = all && done
+        }
+        if (all) prefs.edit().putLong("version", version).apply()
     }
 }

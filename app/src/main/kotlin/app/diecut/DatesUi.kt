@@ -364,7 +364,7 @@ class CelebrateActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
-        val days = if (id == AppWidgetManager.INVALID_APPWIDGET_ID) DayBook.all(this) else DayBook.forSpec(this, Store.spec(this, id))
+        val days = if (id == AppWidgetManager.INVALID_APPWIDGET_ID) DayBook.all(this) else DayBook.forContent(this, Store.state(this, id).first(PieceKind.DATES))
         val today = Upcoming.groups(days, LocalDate.now(), 1).firstOrNull()?.takeIf { it.daysAway == 0 }?.people ?: emptyList()
         setContent { DiecutTheme { Celebrate(today) { finish() } } }
     }
