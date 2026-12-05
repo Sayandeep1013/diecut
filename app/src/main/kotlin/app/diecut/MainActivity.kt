@@ -45,6 +45,7 @@ import kotlin.math.min
 /** The app: pick a design for the home screen, change one already there, keep the dates. */
 class MainActivity : ComponentActivity() {
     private var tick by mutableIntStateOf(0)
+    private var unwatch: (() -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -59,8 +60,21 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         tick++
-        // A widget just added from here goes straight to its editor.
+        // A widget just added from here goes straight to its editor. The launcher
+        // often reports it after this screen is back, so keep listening while open.
+        openPending()
+        unwatch = Store.watchPending(this) { runOnUiThread { openPending() } }
+    }
+
+    override fun onPause() {
+        unwatch?.invoke()
+        unwatch = null
+        super.onPause()
+    }
+
+    private fun openPending() {
         Store.takePending(this)?.let { id ->
+            tick++
             if (id in WidgetDraw.allIds(this)) startActivity(WidgetDraw.editorIntent(this, id))
         }
     }

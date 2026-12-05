@@ -91,8 +91,7 @@ comes through. What a bitmap can't do is laid over it in the `RemoteViews`:
 - **Confetti**: an animated vector in a `ProgressBar`, which the launcher keeps playing.
 
 The editor's live preview uses the same drawing code as the widget. The code is
-Kotlin, with Jetpack Compose for the app's screens. The typewriter font is
-[Courier Prime](licenses/CourierPrime-OFL.txt), under the SIL Open Font License.
+Kotlin, with Jetpack Compose for the app's screens.
 
 Each widget is drawn once for every size the launcher shows it at (upright, on its
 side, on a folding phone's other screen), so a circle never turns into an oval.

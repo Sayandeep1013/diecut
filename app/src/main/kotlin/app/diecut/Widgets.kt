@@ -155,6 +155,10 @@ object WidgetDraw {
      * One face of a widget at [w] x [h] dp, its clocks and tap targets laid
      * over it. Without an [id] (the widget picker's preview) nothing is tappable.
      */
+    /** What a design looks like as a widget of [cls], before it has an id: for previews. */
+    fun previewViews(ctx: Context, state: WidgetState, cls: SizeClass): RemoteViews =
+        views(ctx, null, state, cls.w, cls.h, min(ctx.resources.displayMetrics.density, 2f))
+
     private fun views(ctx: Context, id: Int?, state: WidgetState, w: Float, h: Float, u: Float): RemoteViews {
         val views = RemoteViews(ctx.packageName, R.layout.widget)
         // A view the launcher keeps between updates is updated in place: the live clocks start again from none.

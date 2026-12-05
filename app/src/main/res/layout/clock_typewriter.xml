@@ -15,11 +15,11 @@
         <TextClock
             android:id="@+id/time"
             style="@style/WidgetTime"
-            android:fontFamily="@font/courier_prime" />
+            android:fontFamily="serif-monospace" />
 
         <TextClock
             android:id="@+id/date"
             style="@style/WidgetDate"
-            android:fontFamily="@font/courier_prime" />
+            android:fontFamily="serif-monospace" />
     </LinearLayout>
 </FrameLayout>

@@ -24,21 +24,19 @@ enum class PieceKind(val label: String) {
 }
 
 /**
- * A typeface for clocks and words. The system ones are named families; the
- * others are fonts in res/font, which a widget's clocks use from their own
- * layouts (see [WidgetDraw.clockLayout]).
+ * A typeface for clocks and words. Only system families: a launcher inflates
+ * a widget's layouts where an app's own font files are not loaded, so live
+ * clocks could not match. "serif-monospace" is Cutive Mono, in stock Android.
  */
-enum class Font(val label: String, private val family: String?, private val res: Int?) {
-    SANS("Sans", "sans-serif", null),
-    LIGHT("Light", "sans-serif-light", null),
-    BOLD("Bold", "sans-serif-black", null),
-    SERIF("Serif", "serif", null),
-    CONDENSED("Condensed", "sans-serif-condensed", null),
-    TYPEWRITER("Typewriter", null, R.font.courier_prime);
+enum class Font(val label: String, private val family: String) {
+    SANS("Sans", "sans-serif"),
+    LIGHT("Light", "sans-serif-light"),
+    BOLD("Bold", "sans-serif-black"),
+    SERIF("Serif", "serif"),
+    CONDENSED("Condensed", "sans-serif-condensed"),
+    TYPEWRITER("Typewriter", "serif-monospace");
 
-    fun typeface(ctx: Context): Typeface =
-        res?.let { r -> runCatching { ctx.resources.getFont(r) }.getOrDefault(Typeface.MONOSPACE) }
-            ?: Typeface.create(family, Typeface.NORMAL)
+    fun typeface(@Suppress("UNUSED_PARAMETER") ctx: Context): Typeface = Typeface.create(family, Typeface.NORMAL)
 }
 
 /** Which of the palette's colours a piece is printed in. */

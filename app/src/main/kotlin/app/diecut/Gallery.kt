@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.os.Bundle
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -180,7 +181,13 @@ fun pin(ctx: Context, cls: SizeClass, t: Template?): Boolean {
     )
     // Some launchers say yes, then refuse, or throw when asked from the background.
     return try {
-        mgr.requestPinAppWidget(ComponentName(ctx, WidgetDraw.providers.getValue(cls)), null, done)
+        // The add dialog shows the design picked, not the size's showcase.
+        val extras = t?.let {
+            runCatching {
+                Bundle().apply { putParcelable(AppWidgetManager.EXTRA_APPWIDGET_PREVIEW, WidgetDraw.previewViews(ctx, Templates.state(ctx, it), cls)) }
+            }.getOrNull()
+        }
+        mgr.requestPinAppWidget(ComponentName(ctx, WidgetDraw.providers.getValue(cls)), extras, done)
     } catch (e: Exception) {
         false
     }

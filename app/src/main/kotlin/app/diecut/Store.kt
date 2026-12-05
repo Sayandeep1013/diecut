@@ -121,6 +121,13 @@ object Store {
     /** A widget just pinned from the app, to set up when the app comes back. */
     fun setPending(ctx: Context, id: Int) = prefs(ctx).edit().putInt("pending", id).apply()
 
+    /** Calls [f] whenever a widget is set pending; returns the way to stop. */
+    fun watchPending(ctx: Context, f: () -> Unit): () -> Unit {
+        val l = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key -> if (key == "pending") f() }
+        prefs(ctx).registerOnSharedPreferenceChangeListener(l)
+        return { prefs(ctx).unregisterOnSharedPreferenceChangeListener(l) }
+    }
+
     fun takePending(ctx: Context): Int? {
         val id = prefs(ctx).getInt("pending", 0)
         if (id == 0) return null
