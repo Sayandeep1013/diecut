@@ -501,7 +501,10 @@ object Renderer {
     }
 
     /** A piece's words in [r], wrapped and as big as fits; a hint when there are none yet. */
-    private fun words(ctx: Context, c: Canvas, piece: Piece, content: PieceContent, r: RectF, pal: Palette) {
+    private fun words(ctx: Context, c: Canvas, piece: Piece, content: PieceContent, box: RectF, pal: Palette) {
+        // A margin inside the box, so words never touch a window's frame or a scrap's edge.
+        val m = min(box.width(), box.height()) * 0.08f
+        val r = RectF(box.left + m, box.top + m, box.right - m, box.bottom - m)
         val text = content.text.trim()
         if (text.isEmpty()) {
             centred(c, "Tap to write", r, min(13f, r.width() / 8f), pal.ink, Typeface.DEFAULT)

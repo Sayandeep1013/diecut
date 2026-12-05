@@ -41,11 +41,10 @@ object Templates {
         Template(
             Design(
                 "note", "Note", "Post office", Card(Shape.STAMP, "paper"),
-                mapOf(
-                    SizeClass.SMALL to listOf(p("p1", PieceKind.TEXT, 0.1f, 0.1f, 0.8f, 0.8f).copy(font = Font.TYPEWRITER, align = Align.START)),
-                    SizeClass.WIDE to listOf(p("p1", PieceKind.TEXT, 0.08f, 0.14f, 0.84f, 0.72f).copy(font = Font.TYPEWRITER, align = Align.START)),
-                    SizeClass.TALL to listOf(p("p1", PieceKind.TEXT, 0.1f, 0.08f, 0.8f, 0.84f).copy(font = Font.TYPEWRITER, align = Align.START)),
-                ),
+                // One piece, so it fills the stamp's window and the editor opens on it.
+                listOf(SizeClass.SMALL, SizeClass.WIDE, SizeClass.TALL).associateWith {
+                    listOf(Piece("p1", PieceKind.TEXT, fill = true, font = Font.TYPEWRITER, align = Align.START))
+                },
             ),
             words("p1" to "Call mum on Sunday."),
         ),

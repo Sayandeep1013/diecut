@@ -67,7 +67,7 @@ jobs:
           path: ${{ runner.temp }}/diecut.apk
           if-no-files-found: error
 
-      # Debugging: an unshrunk build that installs beside the real app as "Diecut (debug)",
+      # Debugging: an unshrunk build, signed like the release so it updates the same app,
       # and the map that turns a release build's shrunk stack traces back into names.
       - uses: actions/upload-artifact@v4
         with:

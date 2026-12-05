@@ -71,8 +71,8 @@ Diecut needs Android 12 or later. Download `diecut-v….apk` from the
 or file manager to install apps when asked). Each release installs over the last one
 without losing your widgets. Builds of work in progress are on the
 [Actions](../../actions/workflows/build.yml) page, as the `diecut-apk` artifact. For
-debugging there is also `diecut-debug-apk`, which installs beside the real app as
-"Diecut (debug)", and `diecut-mapping`, which turns a release build's crash traces back
+debugging there is also `diecut-debug-apk`, an unshrunk build signed with the same
+key, so it updates the same app, and `diecut-mapping`, which turns a release build's crash traces back
 into names.
 
 ## How it works

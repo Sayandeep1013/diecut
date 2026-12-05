@@ -38,10 +38,11 @@ android {
     }
 
     buildTypes {
-        // For debugging on the phone: readable stack traces, and it installs beside the real app.
+        // For debugging on the phone: readable stack traces. Same app id and, in CI, the same
+        // permanent key as the release, so whichever build is installed updates in place.
         debug {
-            applicationIdSuffix = ".debug"
-            manifestPlaceholders["appLabel"] = "Diecut (debug)"
+            manifestPlaceholders["appLabel"] = "Diecut"
+            if (keystore != null) signingConfig = signingConfigs.getByName("release")
         }
         release {
             manifestPlaceholders["appLabel"] = "Diecut"
