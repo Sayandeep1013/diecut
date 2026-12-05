@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -348,7 +349,9 @@ fun rememberWallpaperBrush(): Brush {
 fun rememberWidgetPicture(w: Widget?, wDp: Float, hDp: Float, scale: Float, version: Int = 0): ImageBitmap? {
     val ctx = LocalContext.current
     val density = LocalDensity.current.density
-    val pic by produceState<ImageBitmap?>(null, w, wDp, hDp, scale, version) {
+    // A clock is drawn again on every new minute, so it never shows a stopped time.
+    val minute = if (w?.kind == Kind.CLOCK) rememberMinute() else 0
+    val pic by produceState<ImageBitmap?>(null, w, wDp, hDp, scale, version, minute) {
         if (w == null || wDp <= 0f || hDp <= 0f) return@produceState
         // Sharp at the size shown, but never a huge bitmap.
         val u = min(density * scale, 1400f / max(wDp, hDp))
@@ -356,6 +359,19 @@ fun rememberWidgetPicture(w: Widget?, wDp: Float, hDp: Float, scale: Float, vers
         if (bmp != null) value = bmp.asImageBitmap()
     }
     return pic
+}
+
+/** Counts the minutes as the clock turns over, for pictures of clocks. */
+@Composable
+private fun rememberMinute(): Int {
+    val minute by produceState(0) {
+        while (true) {
+            val now = System.currentTimeMillis()
+            delay(60_000L - now % 60_000L + 50L)
+            value++
+        }
+    }
+    return minute
 }
 
 /** A widget's picture at [scale] times its dp size, with a description for TalkBack. */

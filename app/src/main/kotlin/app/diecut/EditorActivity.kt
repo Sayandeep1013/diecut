@@ -69,6 +69,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -327,12 +328,18 @@ private fun MakeItYours(
         if (changed) askDiscard = true else onExit()
     }
 
+    // With no dates yet there is nothing to choose: the dates book is where to start.
+    fun openDates() {
+        if (runCatching { DayBook.all(ctx) }.getOrDefault(emptyList()).isEmpty()) ctx.startActivity(Intent(ctx, DatesActivity::class.java))
+        else sheet = Sheet.DATES
+    }
+
     fun tapPreview() {
         when (state.kind) {
             Kind.PHOTO -> pickPhotos()
             Kind.NOTE -> sheet = Sheet.NOTE
             Kind.APPS -> sheet = Sheet.APPS
-            Kind.COUNTDOWN -> sheet = Sheet.DATES
+            Kind.COUNTDOWN -> openDates()
             Kind.CLOCK -> sheet = Sheet.MORE
         }
     }
@@ -344,7 +351,7 @@ private fun MakeItYours(
                 Start.PHOTOS -> if (state.kind == Kind.PHOTO) pickPhotos()
                 Start.APPS -> sheet = Sheet.APPS
                 Start.NOTE -> sheet = Sheet.NOTE
-                Start.DATES -> sheet = Sheet.DATES
+                Start.DATES -> openDates()
                 Start.NONE -> if (fresh) {
                     if (state.kind == Kind.PHOTO && state.photos.isEmpty()) pickPhotos()
                     if (state.kind == Kind.APPS && state.apps.isEmpty()) sheet = Sheet.APPS
@@ -429,12 +436,14 @@ private fun Preview(state: Widget, w: Float, h: Float, version: Int, hint: Strin
     val wall = rememberWallpaperBrush()
     val ctx = LocalContext.current
     val shape = RoundedCornerShape(16.dp)
+    // At most about two fifths of the screen, so in landscape the looks and colours stay in view.
+    val boxH = min(PREVIEW_H, LocalConfiguration.current.screenHeightDp * 0.42f).coerceAtLeast(150f)
     BoxWithConstraints(
-        Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp).fillMaxWidth().height(PREVIEW_H.dp)
+        Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp).fillMaxWidth().height(boxH.dp)
             .clip(shape).background(wall).border(1.dp, Ui.line, shape),
         contentAlignment = Alignment.Center,
     ) {
-        val k = min(1.6f, min(maxWidth.value * 0.86f / w, (PREVIEW_H - 70f) / h))
+        val k = min(1.6f, min(maxWidth.value * 0.86f / w, (boxH - 70f) / h))
         WidgetPicture(
             state, w, h, k, version = version, description = "${describe(ctx, state)}. $hint",
             modifier = Modifier.offset(y = (-12).dp).clickable(
@@ -532,7 +541,10 @@ private fun WhatsOnIt(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Counting down to: $what", Modifier.weight(1f), fontSize = 14.sp, color = Ui.fg)
-                OutlineButton(if (all.isEmpty()) "Add dates" else "Change", onClick = { onSheet(Sheet.DATES) })
+                // With no dates there is nothing to choose: go straight to the dates book.
+                OutlineButton(if (all.isEmpty()) "Add dates" else "Change", onClick = {
+                    if (all.isEmpty()) ctx.startActivity(Intent(ctx, DatesActivity::class.java)) else onSheet(Sheet.DATES)
+                })
             }
             Spacer(Modifier.height(18.dp))
         }
@@ -722,7 +734,7 @@ private fun AppsSheet(chosen: List<String>, onApps: (List<String>) -> Unit, onDi
     var query by rememberSaveable { mutableStateOf("") }
     val full = chosen.size >= Widget.MAX_APPS
     DiecutSheet(onDismiss) { close ->
-        Column(Modifier.fillMaxHeight()) {
+        Column(Modifier.fillMaxHeight(0.92f)) {
             SheetTitle(
                 "Choose apps",
                 sub = if (full) "${chosen.size} of ${Widget.MAX_APPS} chosen. Remove one to add another."
@@ -817,15 +829,17 @@ private fun DatesSheet(state: Widget, resumes: Int, onState: (Widget) -> Unit, o
     val all = remember(resumes) { DayBook.all(ctx).sortedBy { Upcoming.next(it, today) } }
     DiecutSheet(onDismiss) { close ->
         SheetTitle("Counting down to")
-        SwitchRow("Every date", state.allDates) { onState(state.copy(allDates = it)) }
-        Hairline()
+        if (all.isNotEmpty()) {
+            SwitchRow("Every date", state.allDates) { onState(state.copy(allDates = it)) }
+            Hairline()
+        }
         when {
             all.isEmpty() -> Text(
                 "No dates yet. Add birthdays and special days, and the countdown shows the next one.",
                 Modifier.padding(vertical = 14.dp), fontSize = 14.sp, color = Ui.dim,
             )
             state.allDates -> Text(
-                "Shows whichever of your ${all.size} dates comes next.",
+                if (all.size == 1) "Shows your one date." else "Shows whichever of your ${all.size} dates comes next.",
                 Modifier.padding(vertical = 14.dp), fontSize = 14.sp, color = Ui.dim,
             )
             else -> LazyColumn(Modifier.heightIn(max = 340.dp).padding(vertical = 6.dp)) {

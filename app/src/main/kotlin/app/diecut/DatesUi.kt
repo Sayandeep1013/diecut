@@ -135,8 +135,12 @@ fun DatesManager(selected: List<String>?, onToggle: ((String) -> Unit)?, onChang
         days = DayBook.all(ctx)
         onChanged()
         DayAlarms.schedule(ctx)
-        // The morning reminder needs notifications; asked once there is something to remind of.
-        if (ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+        // The morning reminder needs notifications: asked once, when there is first something to remind of.
+        val asked = ctx.getSharedPreferences("ui", Context.MODE_PRIVATE)
+        if (days.isNotEmpty() && !asked.getBoolean("askedNotify", false) &&
+            ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            asked.edit().putBoolean("askedNotify", true).apply()
             notify.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }

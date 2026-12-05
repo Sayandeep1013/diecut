@@ -168,7 +168,8 @@ object WidgetDraw {
         views.removeAllViews(R.id.live)
         var act: Act = Act.Editor(Start.NONE)
         try {
-            val face = Renderer.render(ctx, w, wDp, hDp, u, preview = false)
+            // A preview (no id) is scaled by the launcher, so live clocks placed in dp would drift: draw them in.
+            val face = Renderer.render(ctx, w, wDp, hDp, u, preview = id == null)
             views.setImageViewBitmap(R.id.face, face.bitmap)
             for (l in face.lives) live(ctx, views, l, face.u)
             // Confetti falls on someone's day: an animated drawable the launcher keeps playing.
