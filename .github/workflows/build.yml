@@ -92,7 +92,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         # Named for the release (diecut-v1.2.0.apk); the "#label" form only changes the label.
+        # A tag with a suffix (v1.1.0-beta.1) is a pre-release for testers: it never becomes "Latest".
         run: |
           cp "$RUNNER_TEMP/diecut.apk" "$RUNNER_TEMP/diecut-${GITHUB_REF_NAME}.apk"
           cp "$RUNNER_TEMP/diecut.aab" "$RUNNER_TEMP/diecut-${GITHUB_REF_NAME}.aab"
-          gh release create "${GITHUB_REF_NAME}" "$RUNNER_TEMP/diecut-${GITHUB_REF_NAME}.apk" "$RUNNER_TEMP/diecut-${GITHUB_REF_NAME}.aab" --title "Diecut ${GITHUB_REF_NAME#v}" --generate-notes
+          pre=""
+          case "${GITHUB_REF_NAME}" in *-*) pre="--prerelease" ;; esac
+          gh release create "${GITHUB_REF_NAME}" "$RUNNER_TEMP/diecut-${GITHUB_REF_NAME}.apk" "$RUNNER_TEMP/diecut-${GITHUB_REF_NAME}.aab" --title "Diecut ${GITHUB_REF_NAME#v}" --generate-notes $pre
