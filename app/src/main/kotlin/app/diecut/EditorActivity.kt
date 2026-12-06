@@ -1,381 +1,904 @@
 package app.diecut
 
 import android.appwidget.AppWidgetManager
-import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import kotlin.math.max
 import kotlin.math.min
+import androidx.compose.ui.semantics.Role as SemanticRole
 
 /**
- * The editor: a widget's content, shape and colours, with a live preview.
- * It is also the widget's configuration activity, opened when a widget is
- * added and again to change it. Every change is saved and drawn at once.
+ * Make it yours: one widget's editor, with a live preview drawn by the real
+ * renderer. Three ways in:
+ *
+ * - A new widget, from a kind on Home ([WidgetDraw.EXTRA_KIND]): its button
+ *   asks the launcher to add it.
+ * - A placed widget ([AppWidgetManager.EXTRA_APPWIDGET_ID]), from Home, a tap
+ *   on the widget ([WidgetDraw.EXTRA_START]) or the launcher's own Edit: Save
+ *   keeps the changes, going back offers to discard them.
+ * - The launcher's set-up of a widget added from its own picker
+ *   ([AppWidgetManager.ACTION_APPWIDGET_CONFIGURE], nothing saved yet): what
+ *   should it show first, then the editor.
  */
 class EditorActivity : ComponentActivity() {
+    /** Goes up each time the screen comes back, so dates changed elsewhere are drawn. */
+    private var resumes by mutableIntStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        edgeToEdgeDark()
         val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
-        if (id == AppWidgetManager.INVALID_APPWIDGET_ID) {
+        val placed = id != AppWidgetManager.INVALID_APPWIDGET_ID
+        val configuring = intent.action == AppWidgetManager.ACTION_APPWIDGET_CONFIGURE
+        val kind = intent.getStringExtra(WidgetDraw.EXTRA_KIND)?.let { n -> Kind.entries.firstOrNull { it.name == n } }
+        val startName = intent.getStringExtra(WidgetDraw.EXTRA_START)
+        val start = Start.entries.firstOrNull { it.name == startName } ?: Start.NONE
+        if (!placed && kind == null) {
             finish()
             return
         }
-        // The defaults are a fine widget, so leaving early still keeps it.
+        // A widget the launcher is setting up is kept whatever happens here.
+        if (placed) setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
+        val setUp = placed && configuring && Store.saved(this, id) == null
+        val size: Pair<Float, Float> = if (placed) WidgetDraw.size(this, id) else (kind ?: Kind.PHOTO).size.let { it.w to it.h }
+
+        setContent {
+            DiecutTheme {
+                when {
+                    setUp -> SetUp(
+                        size = size, resumes = resumes,
+                        onDone = { w, fromDraft -> save(id, w, clearDraft = fromDraft) },
+                        onExit = { leave(emptySet()) },
+                    )
+                    placed -> {
+                        val initial = remember { Store.widget(this, id) }
+                        MakeItYours(
+                            initial = initial, size = size, start = start, fresh = false, isNew = false,
+                            primary = "Save", resumes = resumes,
+                            onPrimary = { w -> save(id, w, clearDraft = false); true },
+                            onExit = { leave(emptySet()) },
+                            onGoHome = {},
+                        )
+                    }
+                    else -> MakeItYours(
+                        initial = remember { Widget(kind ?: Kind.PHOTO) }, size = size, start = start, fresh = true, isNew = true,
+                        primary = "Add to home screen", resumes = resumes,
+                        onPrimary = { w -> addToHome(w) },
+                        onExit = { leave(emptySet()) },
+                        onGoHome = { w ->
+                            startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            leave(w.photos.toSet())
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        resumes++
+    }
+
+    /**
+     * Ask the launcher to add [w]. The draft keeps it (and its photos) until
+     * the launcher says which widget it became. False: the launcher can't, and
+     * the person is shown how to add it by hand.
+     */
+    private fun addToHome(w: Widget): Boolean {
+        Store.setDraft(this, w)
+        val ok = runCatching { WidgetDraw.pin(this, w) }.getOrDefault(false)
+        if (ok) leave(w.photos.toSet())
+        return ok
+    }
+
+    private fun save(id: Int, w: Widget, clearDraft: Boolean) {
+        Store.put(this, id, w)
+        if (clearDraft) Store.setDraft(this, null)
         setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
-        setContent { DiecutTheme { Editor(id) { finish() } } }
+        val app = applicationContext
+        // Store.put has already deleted the pictures nothing uses any more.
+        Thread { runCatching { WidgetDraw.draw(app, AppWidgetManager.getInstance(app), id) } }.start()
+        finish()
+    }
+
+    /** Done here: photos only this editor was showing (and not kept in [keep]) can go. */
+    private fun leave(keep: Set<String>) {
+        val app = applicationContext
+        Thread { runCatching { Store.pruneUnused(app, keep) } }.start()
+        finish()
     }
 }
 
+private enum class Sheet { NONE, MORE, APPS, NOTE, DATES }
+
+private const val MAX_NOTE = 120
+private const val MAX_CAPTION = 40
+private const val PREVIEW_H = 290f
+
+/** The launcher's set-up for a widget added from its own picker: what should it show, then make it yours. */
 @Composable
-fun DiecutTheme(content: @Composable () -> Unit) {
+private fun SetUp(size: Pair<Float, Float>, resumes: Int, onDone: (Widget, Boolean) -> Unit, onExit: () -> Unit) {
     val ctx = LocalContext.current
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx), content = content)
-}
-
-private val turns = listOf(0 to "On tap", 30 to "30 min", 60 to "Hourly", 360 to "6 hours", 1440 to "Daily")
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-@Composable
-fun Editor(id: Int, onDone: () -> Unit) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var spec by remember { mutableStateOf(Store.spec(ctx, id)) }
-    val size = remember { WidgetDraw.size(ctx, id, spec.content) }
-    val (w, h) = size
-    fun update(s: Spec) {
-        spec = s
-        scope.launch(Dispatchers.Default) {
-            Store.put(ctx, id, s)
-            WidgetDraw.draw(ctx, AppWidgetManager.getInstance(ctx), id)
+    var chosen by rememberSaveable(stateSaver = MaybeWidgetSaver) { mutableStateOf<Widget?>(null) }
+    var fromDraft by rememberSaveable { mutableStateOf(false) }
+    val c = chosen
+    if (c != null) {
+        key(c.kind, fromDraft) {
+            MakeItYours(
+                initial = c, size = size, start = Start.NONE, fresh = !fromDraft, isNew = false,
+                primary = "Done", resumes = resumes,
+                onPrimary = { w -> onDone(w, fromDraft); true },
+                onExit = { chosen = null },
+                onGoHome = {},
+            )
         }
+        return
     }
-
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
-        if (uris.isNotEmpty()) scope.launch {
-            val names = withContext(Dispatchers.IO) { uris.mapNotNull { Photos.import(ctx, it) } }
-            update(spec.copy(photos = spec.photos + names))
-        }
-    }
-    var choosingApps by remember { mutableStateOf(false) }
-    // Bumped when the dates change, so the preview (which reads them) redraws.
-    var datesVersion by remember { mutableIntStateOf(0) }
-
-    Scaffold(topBar = { TopAppBar(title = { Text("Edit widget") }) }) { pad ->
-        Column(
-            Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Preview(spec, w, h, datesVersion)
-
-            Section("Content")
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                Content.entries.forEachIndexed { i, c ->
-                    SegmentedButton(
-                        selected = spec.content == c,
-                        onClick = { update(spec.copy(content = c)) },
-                        shape = SegmentedButtonDefaults.itemShape(i, Content.entries.size),
-                    ) { Text(c.label) }
+    // One made in the app that the launcher couldn't add: offer it first.
+    val draft = remember { runCatching { Store.draft(ctx) }.getOrNull() }
+    BackHandler(onBack = onExit)
+    Column(Modifier.fillMaxSize().background(Ui.bg).systemBarsPadding()) {
+        TopBar("New widget", onBack = onExit)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            if (draft != null) {
+                SectionTitle("The one you were making", Modifier.padding(top = 14.dp))
+                DraftTile(draft) {
+                    chosen = draft
+                    fromDraft = true
                 }
             }
-            when (spec.content) {
-                Content.PHOTO -> {
-                    OutlinedButton(onClick = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
-                        Text(if (spec.photos.isEmpty()) "Choose photos" else "Add photos")
-                    }
-                    if (spec.photos.isNotEmpty()) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(spec.photos, key = { it }) { name ->
-                                PhotoThumb(name, current = name == spec.currentPhoto()) {
-                                    val rest = spec.photos - name
-                                    update(spec.copy(photos = rest, photoIndex = 0))
-                                }
-                            }
-                        }
-                        Text("Tap a picture to remove it.", style = MaterialTheme.typography.bodySmall)
-                    }
-                    if (spec.photos.size > 1) {
-                        Text("Next photo", style = MaterialTheme.typography.labelLarge)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for ((minutes, label) in turns) {
-                                FilterChip(selected = spec.turnMinutes == minutes, onClick = {
-                                    update(spec.copy(turnMinutes = minutes, lastTurn = System.currentTimeMillis()))
-                                }, label = { Text(label) })
-                            }
-                        }
-                    }
-                }
-                Content.CLOCK -> {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (style in ClockStyle.entries) {
-                            FilterChip(selected = spec.clock == style, onClick = { update(spec.copy(clock = style)) }, label = { Text(style.label) })
-                        }
-                    }
-                    if (spec.clock != ClockStyle.ANALOGUE) {
-                        Toggle("Show the date", spec.showDate) { update(spec.copy(showDate = it)) }
-                    }
-                }
-                Content.APPS -> {
-                    if (spec.apps.isNotEmpty()) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            for (a in spec.apps) AppIcon(ctx, a)
-                        }
-                    }
-                    OutlinedButton(onClick = { choosingApps = true }) {
-                        Text(if (spec.apps.isEmpty()) "Choose apps (up to 8)" else "Change apps (${spec.apps.size} of 8)")
-                    }
-                    Toggle("Grow with the apps", spec.fit) { update(spec.copy(fit = it)) }
-                    Text(
-                        "Like a dock: the shape gets longer with each app. Resizing the widget on the home screen turns this off and fills the size you set.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Toggle("Monochrome icons", spec.mono) { update(spec.copy(mono = it)) }
-                    Toggle("Show names", spec.labels) { update(spec.copy(labels = it)) }
-                }
-                Content.DATES -> {
-                    Toggle("Count down to every date", spec.allDates) { update(spec.copy(allDates = it)) }
-                    Text(
-                        if (spec.allDates) "Shows whichever date comes next. Turn this off to pick the dates (or the one date) this widget follows."
-                        else "Tick the dates this widget follows.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    DatesManager(
-                        selected = if (spec.allDates) null else spec.dates,
-                        onToggle = { id -> update(spec.copy(dates = if (id in spec.dates) spec.dates - id else spec.dates + id)) },
-                        onChanged = { datesVersion++ },
-                    )
-                }
+            Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 18.dp)) {
+                Text(
+                    "What should it show?",
+                    fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.9).sp, color = Ui.fg,
+                    modifier = Modifier.padding(top = 14.dp),
+                )
+                Spacer(Modifier.height(6.dp))
+                Text("Pick one. You can change its shape and colour next.", fontSize = 14.sp, lineHeight = 21.sp, color = Ui.dim)
             }
-
-            Section("Shape")
-            ShapeRow(spec, w, h) { update(spec.copy(shape = it)) }
-
-            Section("Colour")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                for (p in Palettes.all(ctx)) {
-                    val on = p.id == spec.palette
-                    Box(
-                        Modifier.size(44.dp).clip(CircleShape).background(Color(p.paper))
-                            .border(if (on) 3.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape)
-                            .clickable { update(spec.copy(palette = p.id)) }
-                            .semantics { contentDescription = p.label },
-                        contentAlignment = Alignment.Center,
-                    ) { Box(Modifier.size(12.dp).clip(CircleShape).background(Color(p.ink))) }
-                }
+            KindTiles { k ->
+                chosen = Widget(k)
+                fromDraft = false
             }
-            Text(Palettes.resolve(ctx, spec.palette).label, style = MaterialTheme.typography.bodySmall)
-
-            Button(onClick = onDone, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) { Text("Done") }
             Spacer(Modifier.height(24.dp))
         }
     }
-
-    if (choosingApps) {
-        AppPicker(spec.apps, onDismiss = { choosingApps = false }) {
-            choosingApps = false
-            update(spec.copy(apps = it))
-        }
-    }
 }
 
 @Composable
-private fun Section(title: String) {
-    Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
-}
-
-@Composable
-private fun Toggle(label: String, on: Boolean, set: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { set(!on) }, verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f))
-        Switch(checked = on, onCheckedChange = set)
-    }
-}
-
-/** The widget as it will look, on a stand-in wallpaper so the cut-outs show. */
-@Composable
-fun Preview(spec: Spec, w: Float, h: Float, version: Int = 0) {
-    val ctx = LocalContext.current
-    val bmp by produceState<Bitmap?>(null, spec, w to h, version) {
-        value = withContext(Dispatchers.Default) {
-            Renderer.render(ctx, spec, w, h, ctx.resources.displayMetrics.density, preview = true).bitmap
-        }
-    }
-    val k = min(1f, min(300f / w, 220f / h))
-    Box(
-        Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(28.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF3F5E96), Color(0xFF9B7FB8), Color(0xFFE9A07A))))
-            .semantics { contentDescription = "Widget preview" },
-        contentAlignment = Alignment.Center,
+private fun DraftTile(draft: Widget, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    val s = draft.kind.size
+    val k = min(124f / s.w, 60f / s.h)
+    Row(
+        Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(shape).background(Ui.card).border(1.dp, Ui.line, shape)
+            .clickable(role = SemanticRole.Button, onClick = onClick).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        bmp?.let { Image(it.asImageBitmap(), null, Modifier.size((w * k).dp, (h * k).dp), contentScale = ContentScale.FillBounds) }
-    }
-}
-
-@Composable
-private fun PhotoThumb(name: String, current: Boolean, onRemove: () -> Unit) {
-    val ctx = LocalContext.current
-    val bmp by produceState<Bitmap?>(null, name) {
-        value = withContext(Dispatchers.IO) { Renderer.load(File(Store.photoDir(ctx), name), 200) }
-    }
-    Box(
-        Modifier.size(72.dp).clip(RoundedCornerShape(12.dp))
-            .border(if (current) 3.dp else 0.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(onClick = onRemove)
-            .semantics { contentDescription = "Remove photo" },
-    ) {
-        bmp?.let { Image(it.asImageBitmap(), null, Modifier.size(72.dp), contentScale = ContentScale.Crop) }
-    }
-}
-
-@Composable
-private fun ShapeRow(spec: Spec, w: Float, h: Float, pick: (Shape) -> Unit) {
-    val ctx = LocalContext.current
-    val th = 56f
-    val tw = th * (w / h).coerceIn(0.75f, 2.2f)
-    val thumbs by produceState<Map<Shape, Bitmap>>(emptyMap(), spec.palette, tw) {
-        value = withContext(Dispatchers.Default) {
-            Shape.entries.associateWith { Renderer.thumb(ctx, it, spec.palette, tw, th, ctx.resources.displayMetrics.density) }
+        Box(Modifier.size(132.dp, 68.dp).clip(RoundedCornerShape(10.dp)).background(Ui.muted), contentAlignment = Alignment.Center) {
+            WidgetPicture(draft, s.w, s.h, k, description = "")
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(draft.kind.title, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, color = Ui.fg)
+            Text("Use it here", fontSize = 12.5.sp, color = Ui.faint)
         }
     }
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(Shape.entries) { s ->
-            val on = s == spec.shape
-            Column(
-                Modifier.clip(RoundedCornerShape(14.dp))
-                    .background(if (on) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-                    .clickable { pick(s) }
-                    .padding(8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Box(Modifier.size(tw.dp, th.dp), contentAlignment = Alignment.Center) {
-                    thumbs[s]?.let { Image(it.asImageBitmap(), null, Modifier.size(tw.dp, th.dp)) }
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(s.label, style = MaterialTheme.typography.labelMedium)
+}
+
+/**
+ * The editor. [initial] is where it starts (and what "changed" is measured
+ * against); [fresh] means a new widget, which opens straight into the one
+ * thing it needs. [onPrimary] returns false when it couldn't be done (the
+ * launcher won't add widgets), and the add-by-hand help shows.
+ */
+@Composable
+private fun MakeItYours(
+    initial: Widget,
+    size: Pair<Float, Float>,
+    start: Start,
+    fresh: Boolean,
+    isNew: Boolean,
+    primary: String,
+    resumes: Int,
+    onPrimary: (Widget) -> Boolean,
+    onExit: () -> Unit,
+    onGoHome: (Widget) -> Unit,
+) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val (w, h) = size
+    var state by rememberSaveable(stateSaver = WidgetSaver) { mutableStateOf(initial) }
+    var sheet by rememberSaveable { mutableStateOf(Sheet.NONE) }
+    var started by rememberSaveable { mutableStateOf(false) }
+    var askDiscard by remember { mutableStateOf(false) }
+    var byHand by remember { mutableStateOf(false) }
+    var importing by remember { mutableStateOf(false) }
+    val changed = state != initial
+
+    val pickContract = remember { ActivityResultContracts.PickMultipleVisualMedia(Widget.MAX_PHOTOS) }
+    val pick = rememberLauncherForActivityResult(pickContract) { uris ->
+        val room = max(0, Widget.MAX_PHOTOS - state.photos.size)
+        val chosen = uris.take(room)
+        if (chosen.isNotEmpty()) {
+            importing = true
+            scope.launch {
+                val names = withContext(Dispatchers.IO) { chosen.mapNotNull { runCatching { Photos.import(ctx, it) }.getOrNull() } }
+                importing = false
+                if (names.isNotEmpty()) state = state.copy(photos = state.photos + names)
             }
         }
     }
+
+    fun pickPhotos() {
+        if (state.photos.size >= Widget.MAX_PHOTOS) return
+        runCatching { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    }
+
+    fun back() {
+        if (changed) askDiscard = true else onExit()
+    }
+
+    // With no dates yet there is nothing to choose: the dates book is where to start.
+    fun openDates() {
+        if (runCatching { DayBook.all(ctx) }.getOrDefault(emptyList()).isEmpty()) ctx.startActivity(Intent(ctx, DatesActivity::class.java))
+        else sheet = Sheet.DATES
+    }
+
+    fun tapPreview() {
+        when (state.kind) {
+            Kind.PHOTO -> pickPhotos()
+            Kind.NOTE -> sheet = Sheet.NOTE
+            Kind.APPS -> sheet = Sheet.APPS
+            Kind.COUNTDOWN -> openDates()
+            Kind.CLOCK -> sheet = Sheet.MORE
+        }
+    }
+
+    // Every prompt leads to its action: open straight into what this widget needs.
+    LaunchedEffect(Unit) {
+        if (!started) {
+            when (start) {
+                Start.PHOTOS -> if (state.kind == Kind.PHOTO) pickPhotos()
+                Start.APPS -> sheet = Sheet.APPS
+                Start.NOTE -> sheet = Sheet.NOTE
+                Start.DATES -> openDates()
+                Start.NONE -> if (fresh) {
+                    if (state.kind == Kind.PHOTO && state.photos.isEmpty()) pickPhotos()
+                    if (state.kind == Kind.APPS && state.apps.isEmpty()) sheet = Sheet.APPS
+                }
+            }
+            started = true
+        }
+    }
+
+    BackHandler { back() }
+
+    Column(Modifier.fillMaxSize().background(Ui.bg).systemBarsPadding()) {
+        TopBar(state.kind.title, onBack = { back() })
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            Preview(state, w, h, resumes, hint(state, importing)) { tapPreview() }
+            Spacer(Modifier.height(16.dp))
+            WhatsOnIt(
+                state = state, resumes = resumes, importing = importing,
+                onState = { state = it },
+                onAddPhotos = { pickPhotos() },
+                onSheet = { sheet = it },
+            )
+            LookRow(state, w, h, resumes) { state = state.copy(shape = it) }
+            ColourRow(state.palette) { state = state.copy(palette = it) }
+            Spacer(Modifier.height(8.dp))
+        }
+        Hairline()
+        Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (hasMore(state)) OutlineButton("More", onClick = { sheet = Sheet.MORE })
+            PrimaryButton(primary, onClick = { if (!onPrimary(state)) byHand = true }, modifier = Modifier.weight(1f), enabled = !importing)
+        }
+    }
+
+    when (sheet) {
+        Sheet.NONE -> {}
+        Sheet.MORE -> MoreSheet(state, onState = { state = it }, onDismiss = { sheet = Sheet.NONE })
+        Sheet.APPS -> AppsSheet(state.apps, onApps = { state = state.copy(apps = it) }, onDismiss = { sheet = Sheet.NONE })
+        Sheet.NOTE -> NoteSheet(state.note, onNote = { state = state.copy(note = it) }, onDismiss = { sheet = Sheet.NONE })
+        Sheet.DATES -> DatesSheet(state, resumes, onState = { state = it }, onDismiss = { sheet = Sheet.NONE })
+    }
+
+    if (askDiscard) {
+        AlertDialog(
+            onDismissRequest = { askDiscard = false },
+            title = { Text("Discard changes?") },
+            text = { Text(if (isNew) "This widget won't be added to your home screen." else "Your widget stays as it was.", color = Ui.dim) },
+            confirmButton = {
+                TextLink("Discard", onClick = {
+                    askDiscard = false
+                    onExit()
+                })
+            },
+            dismissButton = { TextLink("Keep editing", onClick = { askDiscard = false }, color = Ui.dim) },
+            containerColor = Ui.muted,
+        )
+    }
+    if (byHand) AddByHand(state.kind.size, onDismiss = { byHand = false }, onGoHome = { onGoHome(state) })
 }
 
+/** What tapping the preview does, said under it. */
+private fun hint(w: Widget, importing: Boolean): String = when {
+    importing -> "Adding photos…"
+    else -> when (w.kind) {
+        Kind.PHOTO -> if (w.photos.isEmpty()) "Tap to add a photo" else "Tap the photo to add more"
+        Kind.NOTE -> if (w.note.isBlank()) "Tap to write a note" else "Tap the words to edit them"
+        Kind.APPS -> if (w.apps.isEmpty()) "Tap to choose apps" else "Tap the icons to choose apps"
+        Kind.COUNTDOWN -> "Tap to choose the days"
+        Kind.CLOCK -> "Tap the clock for its options"
+    }
+}
+
+/** Whether the More sheet has anything in it right now (docs/DESIGN.md, the More table). */
+private fun hasMore(w: Widget): Boolean = when (w.kind) {
+    Kind.PHOTO -> w.photos.size >= 2 || w.shape == Shape.POLAROID
+    Kind.CLOCK, Kind.NOTE, Kind.APPS -> true
+    Kind.COUNTDOWN -> false
+}
+
+/** The widget at its real size and proportions over the wallpaper's colours. Tapping it does what its prompt says. */
 @Composable
-private fun AppPicker(initial: List<String>, onDismiss: () -> Unit, onDone: (List<String>) -> Unit) {
+private fun Preview(state: Widget, w: Float, h: Float, version: Int, hint: String, onTap: () -> Unit) {
+    val wall = rememberWallpaperBrush()
     val ctx = LocalContext.current
-    val all by produceState(emptyList<AppEntry>()) { value = withContext(Dispatchers.Default) { Apps.launchable(ctx) } }
-    var chosen by remember { mutableStateOf(initial) }
-    var query by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = { onDone(chosen) }) { Text("Done") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        title = { Text("Apps (${chosen.size} of 8)") },
-        text = {
-            Column {
-                OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search") }, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(8.dp))
-                LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                    // The ones chosen first, in their order, then the rest.
-                    val shown = all.sortedBy { initial.indexOf(it.component).let { i -> if (i < 0) Int.MAX_VALUE else i } }
-                        .filter { it.label.contains(query, ignoreCase = true) }
-                    items(shown, key = { it.component }) { app ->
-                        val on = app.component in chosen
-                        Row(
-                            Modifier.fillMaxWidth().clickable {
-                                chosen = when {
-                                    on -> chosen - app.component
-                                    chosen.size < 8 -> chosen + app.component
-                                    else -> chosen
-                                }
-                            }.padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            AppIcon(ctx, app.component)
-                            Spacer(Modifier.width(12.dp))
-                            Text(app.label, Modifier.weight(1f))
-                            Checkbox(checked = on, onCheckedChange = null)
+    val shape = RoundedCornerShape(16.dp)
+    // At most about two fifths of the screen, so in landscape the looks and colours stay in view.
+    val boxH = min(PREVIEW_H, LocalConfiguration.current.screenHeightDp * 0.42f).coerceAtLeast(150f)
+    BoxWithConstraints(
+        Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp).fillMaxWidth().height(boxH.dp)
+            .clip(shape).background(wall).border(1.dp, Ui.line, shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        val k = min(1.6f, min(maxWidth.value * 0.86f / w, (boxH - 70f) / h))
+        WidgetPicture(
+            state, w, h, k, version = version, description = "${describe(ctx, state)}. $hint",
+            modifier = Modifier.offset(y = (-12).dp).clickable(
+                interactionSource = remember { MutableInteractionSource() }, indication = null,
+                onClickLabel = hint, role = SemanticRole.Button, onClick = onTap,
+            ),
+        )
+        Box(
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp)
+                .clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.72f))
+                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(8.dp))
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+        ) {
+            Text(hint, fontSize = 12.sp, color = Ui.fg, maxLines = 1)
+        }
+    }
+}
+
+/** What the widget holds, by kind: photos, apps, words or dates. A clock needs nothing. */
+@Composable
+private fun WhatsOnIt(
+    state: Widget,
+    resumes: Int,
+    importing: Boolean,
+    onState: (Widget) -> Unit,
+    onAddPhotos: () -> Unit,
+    onSheet: (Sheet) -> Unit,
+) {
+    val ctx = LocalContext.current
+    when (state.kind) {
+        Kind.PHOTO -> {
+            val n = state.photos.size
+            SectionTitle("Photos", note = if (n > 0) "$n of ${Widget.MAX_PHOTOS}" else null)
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                itemsIndexed(state.photos, key = { _, name -> name }) { i, name ->
+                    PhotoThumb(
+                        name = name, first = i == 0, shown = name == state.currentPhoto(),
+                        onFirst = { onState(state.copy(photos = listOf(name) + (state.photos - name), photoIndex = 0)) },
+                        onRemove = {
+                            val current = state.currentPhoto()
+                            val left = state.photos - name
+                            onState(state.copy(photos = left, photoIndex = left.indexOf(current).coerceAtLeast(0)))
+                        },
+                    )
+                }
+                if (importing) item(key = "adding") { AddTile("Adding…", onClick = {}) }
+                else if (n < Widget.MAX_PHOTOS) item(key = "add") { AddTile(if (n == 0) "Add a photo" else "Add", onClick = onAddPhotos) }
+            }
+            Spacer(Modifier.height(18.dp))
+        }
+        Kind.APPS -> {
+            val n = state.apps.size
+            SectionTitle("Apps", note = "$n of ${Widget.MAX_APPS}")
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (n == 0) {
+                    OutlineButton("Add apps", onClick = { onSheet(Sheet.APPS) }, modifier = Modifier.fillMaxWidth())
+                } else {
+                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (a in state.apps) AppIcon(a, 32.dp)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    OutlineButton("Edit", onClick = { onSheet(Sheet.APPS) })
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+        }
+        Kind.NOTE -> {
+            SectionTitle("Words")
+            val shape = RoundedCornerShape(12.dp)
+            Box(
+                Modifier.padding(horizontal = 16.dp).fillMaxWidth().heightIn(min = 52.dp).clip(shape).background(Ui.card).border(1.dp, Ui.line, shape)
+                    .clickable(role = SemanticRole.Button, onClickLabel = "Edit the words") { onSheet(Sheet.NOTE) }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (state.note.isBlank()) Text("Write a note", fontSize = 14.sp, color = Ui.faint)
+                else Text(state.note, fontSize = 14.sp, color = Ui.fg, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.height(18.dp))
+        }
+        Kind.COUNTDOWN -> {
+            val all = remember(resumes) { DayBook.all(ctx) }
+            val count = if (state.allDates) all.size else state.dates.count { id -> all.any { it.id == id } }
+            val what = when {
+                all.isEmpty() -> "no dates yet"
+                state.allDates -> "every date ($count)"
+                count == 0 -> "no dates chosen"
+                count == 1 -> "1 date"
+                else -> "$count dates"
+            }
+            val shape = RoundedCornerShape(12.dp)
+            Row(
+                Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(shape).background(Ui.card).border(1.dp, Ui.line, shape)
+                    .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Counting down to: $what", Modifier.weight(1f), fontSize = 14.sp, color = Ui.fg)
+                // With no dates there is nothing to choose: go straight to the dates book.
+                OutlineButton(if (all.isEmpty()) "Add dates" else "Change", onClick = {
+                    if (all.isEmpty()) ctx.startActivity(Intent(ctx, DatesActivity::class.java)) else onSheet(Sheet.DATES)
+                })
+            }
+            Spacer(Modifier.height(18.dp))
+        }
+        Kind.CLOCK -> {}
+    }
+}
+
+/** One chosen photo: tap for "Show first" or "Remove". The one showing now has the ring. */
+@Composable
+private fun PhotoThumb(name: String, first: Boolean, shown: Boolean, onFirst: () -> Unit, onRemove: () -> Unit) {
+    val ctx = LocalContext.current
+    val px = with(LocalDensity.current) { 64.dp.roundToPx() }
+    val pic by produceState<ImageBitmap?>(null, name) {
+        value = withContext(Dispatchers.IO) { loadThumb(ctx, name, px)?.asImageBitmap() }
+    }
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Box(
+            Modifier.size(70.dp).selectionRing(shown, radius = 10.dp)
+                .clickable(role = SemanticRole.Button, onClickLabel = "Photo options") { open = true }
+                .semantics { contentDescription = if (shown) "Photo, showing now" else "Photo" },
+        ) {
+            pic?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (!first) DropdownMenuItem(text = { Text("Show first") }, onClick = {
+                open = false
+                onFirst()
+            })
+            DropdownMenuItem(text = { Text("Remove") }, onClick = {
+                open = false
+                onRemove()
+            })
+        }
+    }
+}
+
+/** A dashed-feeling empty tile that adds: "Add a photo". */
+@Composable
+private fun AddTile(label: String, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(13.dp)
+    Box(
+        Modifier.padding(3.dp).heightIn(min = 64.dp).width(if (label.length > 5) 104.dp else 64.dp).height(64.dp)
+            .clip(shape).background(Ui.card).border(1.dp, Ui.line2, shape)
+            .clickable(role = SemanticRole.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("+", fontSize = 20.sp, color = Ui.fg, fontWeight = FontWeight.Light)
+            Text(label, fontSize = 12.sp, color = Ui.dim, maxLines = 1)
+        }
+    }
+}
+
+/** The kind's looks, each drawn with what the widget holds. */
+@Composable
+private fun LookRow(state: Widget, w: Float, h: Float, version: Int, onShape: (Shape) -> Unit) {
+    SectionTitle("Look", note = state.shape.label)
+    val k = 62f / max(w, h)
+    LazyRow(contentPadding = PaddingValues(horizontal = 13.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        items(state.kind.looks, key = { it.name }) { s ->
+            val on = s == state.shape
+            Column(
+                Modifier.width(84.dp)
+                    .selectable(selected = on, role = SemanticRole.RadioButton, onClick = { onShape(s) })
+                    .semantics { contentDescription = "${s.label} look" },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(Modifier.size(84.dp).selectionRing(on), contentAlignment = Alignment.Center) {
+                    // Keyed on the look's own widget, so choosing another look draws nothing again.
+                    WidgetPicture(state.copy(shape = s), w, h, k, version = version, description = "")
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(s.label, fontSize = 12.sp, color = if (on) Ui.fg else Ui.faint, maxLines = 1)
+            }
+        }
+    }
+    Spacer(Modifier.height(16.dp))
+}
+
+/** The palettes as round swatches of their paper; the chosen one ringed in white. */
+@Composable
+private fun ColourRow(current: String, onPalette: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val palettes = remember { Palettes.all(ctx) }
+    SectionTitle("Colour", note = palettes.firstOrNull { it.id == current }?.label)
+    LazyRow(contentPadding = PaddingValues(horizontal = 10.dp)) {
+        items(palettes, key = { it.id }) { p ->
+            val on = p.id == current
+            Box(
+                Modifier.size(48.dp)
+                    .selectable(selected = on, role = SemanticRole.RadioButton, onClick = { onPalette(p.id) })
+                    .semantics { contentDescription = p.label },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier.size(38.dp).border(1.5.dp, if (on) Ui.fg else Color.Transparent, CircleShape).padding(4.dp)
+                        .clip(CircleShape).background(Color(p.paper)).border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape),
+                )
+            }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+}
+
+/** An app's icon, loaded off the main thread. */
+@Composable
+private fun AppIcon(component: String, size: Dp) {
+    val ctx = LocalContext.current
+    val px = with(LocalDensity.current) { size.roundToPx() }
+    val icon by produceState<ImageBitmap?>(null, component, px) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { Apps.icon(ctx, component)?.toBitmap(px, px)?.asImageBitmap() }.getOrNull()
+        }
+    }
+    Box(Modifier.size(size)) {
+        icon?.let { Image(it, null, Modifier.fillMaxSize()) }
+    }
+}
+
+// ---------- Sheets ----------
+
+/** Only the options that mean something now (docs/DESIGN.md, the More table). */
+@Composable
+private fun MoreSheet(state: Widget, onState: (Widget) -> Unit, onDismiss: () -> Unit) {
+    DiecutSheet(onDismiss) { close ->
+        SheetTitle("More for ${state.kind.title.replaceFirstChar { it.lowercase() }}")
+        when (state.kind) {
+            Kind.PHOTO -> {
+                val polaroid = state.shape == Shape.POLAROID
+                if (state.photos.size >= 2) OptionStack("Change photo", last = !polaroid) {
+                    Segmented(Change.entries, state.change, { it.label }, Modifier.fillMaxWidth(), fill = true) {
+                        onState(state.copy(change = it, lastTurn = System.currentTimeMillis()))
+                    }
+                }
+                if (polaroid) OptionStack("Caption", last = true) {
+                    OutlinedTextField(
+                        value = state.caption,
+                        onValueChange = { onState(state.copy(caption = it.take(MAX_CAPTION))) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        placeholder = { Text("Written under the photo", color = Ui.faint) },
+                        shape = RoundedCornerShape(10.dp),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    )
+                }
+            }
+            Kind.CLOCK -> {
+                OptionRow("Show the time with", last = state.analogue) {
+                    Segmented(listOf(true, false), state.analogue, { if (it) "Hands" else "Numbers" }) { onState(state.copy(analogue = it)) }
+                }
+                if (!state.analogue) {
+                    SwitchRow("Show the date", state.showDate) { onState(state.copy(showDate = it)) }
+                    Hairline()
+                    OptionStack("Font", last = true) {
+                        Segmented(
+                            Font.entries, state.font, { it.label },
+                            Modifier.horizontalScroll(rememberScrollState()),
+                        ) { onState(state.copy(font = it)) }
+                    }
+                }
+            }
+            Kind.NOTE -> OptionStack("Font", last = true) {
+                Segmented(listOf(Font.SANS, Font.SERIF, Font.TYPEWRITER, Font.BOLD), state.font, { it.label }, Modifier.fillMaxWidth(), fill = true) {
+                    onState(state.copy(font = it))
+                }
+            }
+            Kind.APPS -> {
+                SwitchRow("One-colour icons", state.mono) { onState(state.copy(mono = it)) }
+                Hairline()
+                SwitchRow("Show names", state.labels) { onState(state.copy(labels = it)) }
+            }
+            Kind.COUNTDOWN -> {}
+        }
+        Spacer(Modifier.height(14.dp))
+        PrimaryButton("Done", onClick = close, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+/** The launchable apps with a search: up to six, in the order picked. */
+@Composable
+private fun AppsSheet(chosen: List<String>, onApps: (List<String>) -> Unit, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val all by produceState<List<AppEntry>?>(null) {
+        value = withContext(Dispatchers.Default) { runCatching { Apps.launchable(ctx) }.getOrDefault(emptyList()) }
+    }
+    var query by rememberSaveable { mutableStateOf("") }
+    val full = chosen.size >= Widget.MAX_APPS
+    DiecutSheet(onDismiss) { close ->
+        Column(Modifier.fillMaxHeight(0.92f)) {
+            SheetTitle(
+                "Choose apps",
+                sub = if (full) "${chosen.size} of ${Widget.MAX_APPS} chosen. Remove one to add another."
+                else "${chosen.size} of ${Widget.MAX_APPS} chosen. They show in the order you pick them.",
+            )
+            OutlinedTextField(
+                value = query, onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                singleLine = true,
+                placeholder = { Text("Search apps", color = Ui.faint) },
+                shape = RoundedCornerShape(10.dp),
+            )
+            Spacer(Modifier.height(8.dp))
+            val list = all
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                if (list == null) {
+                    Text("Finding your apps…", Modifier.padding(vertical = 16.dp), color = Ui.faint, fontSize = 14.sp)
+                } else {
+                    val shown = list.filter { query.isBlank() || it.label.contains(query.trim(), ignoreCase = true) }
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        items(shown, key = { it.component }) { app ->
+                            val at = chosen.indexOf(app.component)
+                            val on = at >= 0
+                            Row(
+                                Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                                    .toggleable(value = on, enabled = on || !full, role = SemanticRole.Checkbox) {
+                                        onApps(if (on) chosen - app.component else chosen + app.component)
+                                    },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                AppIcon(app.component, 36.dp)
+                                Spacer(Modifier.width(14.dp))
+                                Text(
+                                    app.label, Modifier.weight(1f), fontSize = 14.sp,
+                                    color = if (on || !full) Ui.fg else Ui.faint, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                )
+                                if (on) Text("${at + 1}", fontSize = 12.sp, color = Ui.dim, modifier = Modifier.padding(end = 4.dp))
+                                Checkbox(checked = on, onCheckedChange = null, enabled = on || !full)
+                            }
                         }
                     }
                 }
             }
-        },
-    )
+            Spacer(Modifier.height(10.dp))
+            PrimaryButton("Done", onClick = close, modifier = Modifier.fillMaxWidth())
+        }
+    }
 }
 
+/** The note's words, with the keyboard up. */
 @Composable
-private fun AppIcon(ctx: Context, component: String) {
-    val bmp = remember(component) { Apps.icon(ctx, component)?.toBitmap(96, 96)?.asImageBitmap() }
-    if (bmp != null) Image(bmp, null, Modifier.size(36.dp)) else Spacer(Modifier.size(36.dp))
+private fun NoteSheet(note: String, onNote: (String) -> Unit, onDismiss: () -> Unit) {
+    DiecutSheet(onDismiss) { close ->
+        SheetTitle("Your note", sub = "A few words, up to $MAX_NOTE letters.")
+        val focus = remember { FocusRequester() }
+        val keyboard = LocalSoftwareKeyboardController.current
+        var value by remember { mutableStateOf(TextFieldValue(note, TextRange(note.length))) }
+        OutlinedTextField(
+            value = value,
+            onValueChange = { v ->
+                val t = v.text.take(MAX_NOTE)
+                value = if (t == v.text) v else TextFieldValue(t, TextRange(t.length))
+                onNote(t)
+            },
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp).focusRequester(focus),
+            minLines = 3,
+            placeholder = { Text("Call Mum on Sunday.", color = Ui.faint) },
+            supportingText = { Text("${value.text.length} / $MAX_NOTE", color = Ui.faint) },
+            shape = RoundedCornerShape(10.dp),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        )
+        LaunchedEffect(Unit) {
+            delay(250)
+            runCatching { focus.requestFocus() }
+            keyboard?.show()
+        }
+        Spacer(Modifier.height(10.dp))
+        PrimaryButton("Done", onClick = {
+            keyboard?.hide()
+            close()
+        }, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+private val shortDate = DateTimeFormatter.ofPattern("d MMM")
+
+/** Which dates the countdown follows: every one, or the ones ticked. A way into the dates book. */
+@Composable
+private fun DatesSheet(state: Widget, resumes: Int, onState: (Widget) -> Unit, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val today = remember(resumes) { LocalDate.now() }
+    val all = remember(resumes) { DayBook.all(ctx).sortedBy { Upcoming.next(it, today) } }
+    DiecutSheet(onDismiss) { close ->
+        SheetTitle("Counting down to")
+        if (all.isNotEmpty()) {
+            SwitchRow("Every date", state.allDates) { onState(state.copy(allDates = it)) }
+            Hairline()
+        }
+        when {
+            all.isEmpty() -> Text(
+                "No dates yet. Add birthdays and special days, and the countdown shows the next one.",
+                Modifier.padding(vertical = 14.dp), fontSize = 14.sp, color = Ui.dim,
+            )
+            state.allDates -> Text(
+                if (all.size == 1) "Shows your one date." else "Shows whichever of your ${all.size} dates comes next.",
+                Modifier.padding(vertical = 14.dp), fontSize = 14.sp, color = Ui.dim,
+            )
+            else -> LazyColumn(Modifier.heightIn(max = 340.dp).padding(vertical = 6.dp)) {
+                items(all, key = { it.id }) { d ->
+                    val on = d.id in state.dates
+                    val next = Upcoming.next(d, today)
+                    val away = ChronoUnit.DAYS.between(today, next).toInt()
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(value = on, role = SemanticRole.Checkbox) {
+                            onState(state.copy(dates = if (on) state.dates - d.id else state.dates + d.id))
+                        },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = on, onCheckedChange = null)
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(d.name, fontSize = 14.sp, color = Ui.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                "${d.kind.label} · ${next.format(shortDate)} · ${Upcoming.countdown(away).lowercase()}",
+                                fontSize = 12.5.sp, color = Ui.faint,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        OutlineButton(
+            if (all.isEmpty()) "Add dates" else "Add or change dates",
+            onClick = { ctx.startActivity(Intent(ctx, DatesActivity::class.java)) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+        PrimaryButton("Done", onClick = close, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+/** How to add a widget where the launcher won't do it for the app. What was made here is kept for it. */
+@Composable
+private fun AddByHand(size: SizeClass, onDismiss: () -> Unit, onGoHome: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add it from your home screen") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Your launcher adds widgets itself:", color = Ui.dim)
+                Text("1. Touch and hold an empty spot on your home screen.", color = Ui.fg)
+                Text("2. Tap Widgets.", color = Ui.fg)
+                Text("3. Find Diecut and drag “Diecut ${size.label.lowercase()}” onto the screen.", color = Ui.fg)
+                Text("It will offer the one you made here.", color = Ui.dim, fontSize = 13.sp)
+            }
+        },
+        confirmButton = {
+            TextLink("Go to home screen", onClick = {
+                onDismiss()
+                onGoHome()
+            })
+        },
+        dismissButton = { TextLink("Close", onClick = onDismiss, color = Ui.dim) },
+        containerColor = Ui.muted,
+    )
 }

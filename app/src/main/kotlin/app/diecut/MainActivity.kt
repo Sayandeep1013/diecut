@@ -1,36 +1,33 @@
 package app.diecut
 
-import android.app.PendingIntent
-import android.appwidget.AppWidgetManager
-import android.content.ComponentName
-import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -40,125 +37,195 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.min
+import androidx.compose.ui.semantics.Role as SemanticRole
 
-/** The app: add a widget to the home screen, or change one already there. */
+/**
+ * Home: what should the home screen show? Five kinds to start one, the
+ * widgets already placed (tap to change one), and the dates book.
+ */
 class MainActivity : ComponentActivity() {
+    /** Goes up whenever the placed widgets may have changed, so the list is read again. */
     private var tick by mutableIntStateOf(0)
+    private var unwatch: (() -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        edgeToEdgeDark()
         DayAlarms.schedule(this)
-        setContent { DiecutTheme { Home(tick) } }
+        // The widget picker's pictures, drawn by the app (Android 15 and later); off the main thread.
+        val app = applicationContext
+        Thread { runCatching { WidgetDraw.publishPreviews(app) } }.start()
+        setContent {
+            DiecutTheme {
+                Home(
+                    tick = tick,
+                    onKind = { k -> startActivity(Intent(this, EditorActivity::class.java).putExtra(WidgetDraw.EXTRA_KIND, k.name)) },
+                    onPlaced = { id -> startActivity(WidgetDraw.editorIntent(this, id)) },
+                    onDates = { startActivity(Intent(this, DatesActivity::class.java)) },
+                )
+            }
+        }
     }
 
     override fun onResume() {
         super.onResume()
         tick++
-        // A widget just added from here goes straight to its editor.
-        Store.takePending(this)?.let { id ->
-            if (id in WidgetDraw.allIds(this)) startActivity(WidgetDraw.editorIntent(this, id))
+        // A widget just added from the editor: the launcher often reports it
+        // after this screen is back, so keep listening while it is open.
+        Store.takePending(this)
+        unwatch = Store.watchPending(this) {
+            runOnUiThread {
+                Store.takePending(this)
+                tick++
+            }
         }
+    }
+
+    override fun onPause() {
+        unwatch?.invoke()
+        unwatch = null
+        super.onPause()
     }
 }
 
-private class Kind(val content: Content, val provider: Class<*>, val about: String)
-
-private val kinds = listOf(
-    Kind(Content.PHOTO, PhotoWidget::class.java, "A picture, or a few that take turns"),
-    Kind(Content.CLOCK, ClockWidget::class.java, "Digital or analogue, always on time"),
-    Kind(Content.APPS, AppsWidget::class.java, "Up to eight apps, each a tap away"),
-    Kind(Content.DATES, DatesWidget::class.java, "Days to go to birthdays and special dates"),
-)
-
-private fun pin(ctx: Context, kind: Kind) {
-    val mgr = AppWidgetManager.getInstance(ctx)
-    // The launcher fills in the new widget's id; the callback remembers it.
-    val done = PendingIntent.getBroadcast(
-        ctx, kind.content.ordinal,
-        Intent(ctx, TapReceiver::class.java).setAction(TapReceiver.ACTION_PINNED),
-        PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-    )
-    mgr.requestPinAppWidget(ComponentName(ctx, kind.provider), null, done)
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Home(tick: Int) {
+private fun Home(tick: Int, onKind: (Kind) -> Unit, onPlaced: (Int) -> Unit, onDates: () -> Unit) {
     val ctx = LocalContext.current
-    val ids = remember(tick) { WidgetDraw.allIds(ctx) }
-    val canPin = remember { AppWidgetManager.getInstance(ctx).isRequestPinAppWidgetSupported }
-    Scaffold(topBar = { TopAppBar(title = { Text("Diecut") }) }) { pad ->
-        LazyColumn(
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding() + 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item {
-                Text("Home-screen widgets cut to any shape. Where a shape cuts in, the wallpaper shows through.", style = MaterialTheme.typography.bodyLarge)
-            }
-            item { Heading("Add a widget") }
-            items(kinds) { kind ->
-                ElevatedCard(onClick = { if (canPin) pin(ctx, kind) }, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("${kind.content.label} widget", style = MaterialTheme.typography.titleMedium)
-                        Text(kind.about, style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
-            if (!canPin) item {
-                Text("Your launcher adds widgets itself: long-press the home screen, open Widgets and find Diecut.")
-            }
-            item {
-                ElevatedCard(onClick = { ctx.startActivity(Intent(ctx, DatesActivity::class.java)) }, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("Your dates", style = MaterialTheme.typography.titleMedium)
-                        Text("Birthdays, anniversaries and special days, with a message for each", style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
-            item { Heading("On your home screen") }
-            if (ids.isEmpty()) item { Text("None yet.", style = MaterialTheme.typography.bodyMedium) }
-            items(ids, key = { it }) { id -> Placed(id, tick) }
+    val ids by produceState(emptyList<Int>(), tick) {
+        value = withContext(Dispatchers.Default) { runCatching { WidgetDraw.allIds(ctx) }.getOrDefault(emptyList()) }
+    }
+    val dateCount = remember(tick) { DayBook.all(ctx).size }
+    Column(
+        Modifier.fillMaxSize().background(Ui.bg).systemBarsPadding().verticalScroll(rememberScrollState()),
+    ) {
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 4.dp)) {
+            Brand()
+            Spacer(Modifier.height(22.dp))
+            Text(
+                "What should your home screen show?",
+                fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.9).sp, color = Ui.fg,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text("Pick one. You can change its shape and colour next.", fontSize = 14.sp, lineHeight = 21.sp, color = Ui.dim)
         }
+        Spacer(Modifier.height(18.dp))
+        KindTiles(onPick = onKind)
+
+        ShelfTitle("On your home screen", if (ids.isEmpty()) null else if (ids.size == 1) "1 widget" else "${ids.size} widgets")
+        if (ids.isEmpty()) {
+            Text(
+                "Nothing yet. Pick something above.",
+                Modifier.padding(horizontal = 20.dp).padding(bottom = 8.dp), fontSize = 14.sp, color = Ui.faint,
+            )
+        } else {
+            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(ids, key = { it }) { id -> PlacedItem(id, tick, onPlaced) }
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+        DatesRow(dateCount, onDates)
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+/** The app's mark (a little stamp, its top edge perforated) and name. */
+@Composable
+private fun Brand() {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.size(18.dp)) {
+            val r = 5.dp.toPx()
+            drawRoundRect(Ui.fg, cornerRadius = CornerRadius(r, r))
+            val hole = 1.6.dp.toPx()
+            for (i in 0..2) drawCircle(Ui.bg, hole, Offset(size.width * (0.2f + 0.3f * i), 0f))
+        }
+        Spacer(Modifier.width(8.dp))
+        Text("Diecut", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, letterSpacing = (-0.15).sp, color = Ui.fg)
     }
 }
 
 @Composable
-private fun Heading(s: String) {
-    Text(s, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp))
+private fun ShelfTitle(text: String, note: String?) {
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 8.dp)) {
+        Text(text, Modifier.weight(1f), fontWeight = FontWeight.Medium, fontSize = 13.sp, color = Ui.dim)
+        if (note != null) Text(note, fontSize = 13.sp, color = Ui.faint)
+    }
 }
 
+/** One placed widget, drawn at its real proportions; tap to change it. */
 @Composable
-private fun Placed(id: Int, tick: Int) {
+private fun PlacedItem(id: Int, tick: Int, onPlaced: (Int) -> Unit) {
     val ctx = LocalContext.current
-    val spec = remember(tick) { Store.spec(ctx, id) }
-    val (w, h) = remember(tick) { WidgetDraw.size(ctx, id, spec.content) }
-    val bmp by produceState<Bitmap?>(null, spec, tick) {
-        value = withContext(Dispatchers.Default) { Renderer.render(ctx, spec, w, h, ctx.resources.displayMetrics.density, preview = true).bitmap }
+    val placed by produceState<Placed?>(null, id, tick) {
+        value = withContext(Dispatchers.Default) { runCatching { Placed(Store.widget(ctx, id), WidgetDraw.size(ctx, id)) }.getOrNull() }
     }
-    val k = min(88f / h, 140f / w)
-    ElevatedCard(onClick = { ctx.startActivity(WidgetDraw.editorIntent(ctx, id)) }, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(150.dp, 96.dp).clip(RoundedCornerShape(12.dp))
-                    .background(Brush.linearGradient(listOf(Color(0xFF3F5E96), Color(0xFFE9A07A)))),
-                contentAlignment = Alignment.Center,
-            ) {
-                bmp?.let { Image(it.asImageBitmap(), null, Modifier.size((w * k).dp, (h * k).dp)) }
-            }
-            Spacer(Modifier.width(14.dp))
-            Column {
-                Text("${spec.content.label} · ${spec.shape.label}", style = MaterialTheme.typography.titleMedium)
-                Text(Palettes.resolve(ctx, spec.palette).label, style = MaterialTheme.typography.bodyMedium)
+    val shape = RoundedCornerShape(14.dp)
+    val p = placed
+    val name = p?.let { "${it.widget.kind.noun} · ${it.widget.shape.label}" } ?: ""
+    Column(
+        Modifier.width(108.dp).clip(shape).background(Ui.card).border(1.dp, Ui.line, shape)
+            .clickable(role = SemanticRole.Button, onClickLabel = "Change it") { onPlaced(id) }
+            .semantics { contentDescription = p?.let { "${describe(ctx, it.widget)}. On your home screen." } ?: "A widget on your home screen" }
+            .padding(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.fillMaxWidth().height(84.dp), contentAlignment = Alignment.Center) {
+            if (p != null) {
+                val (w, h) = p.size
+                val k = min(88f / w, 80f / h)
+                WidgetPicture(p.widget, w, h, k, version = tick, description = "")
             }
         }
+        Spacer(Modifier.height(6.dp))
+        Text(name, fontSize = 12.sp, color = Ui.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+private class Placed(val widget: Widget, val size: Pair<Float, Float>)
+
+/** The way into the dates book, which countdowns count down to. */
+@Composable
+private fun DatesRow(count: Int, onDates: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier.padding(horizontal = 16.dp).fillMaxWidth().heightIn(min = 64.dp).clip(shape).background(Ui.card).border(1.dp, Ui.line, shape)
+            .clickable(role = SemanticRole.Button, onClick = onDates).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Birthdays and special days", fontSize = 14.5.sp, fontWeight = FontWeight.Medium, color = Ui.fg)
+            Text(
+                when (count) {
+                    0 -> "Add the days your countdowns count to"
+                    1 -> "1 date"
+                    else -> "$count dates"
+                },
+                fontSize = 12.5.sp, color = Ui.faint,
+            )
+        }
+        Chevron()
+    }
+}
+
+@Composable
+fun Chevron() {
+    Canvas(Modifier.size(14.dp)) {
+        val s = size.width
+        val w = 1.6.dp.toPx()
+        drawLine(Ui.dim, Offset(s * 0.35f, s * 0.15f), Offset(s * 0.7f, s * 0.5f), w, StrokeCap.Round)
+        drawLine(Ui.dim, Offset(s * 0.7f, s * 0.5f), Offset(s * 0.35f, s * 0.85f), w, StrokeCap.Round)
     }
 }

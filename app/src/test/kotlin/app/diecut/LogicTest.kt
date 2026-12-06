@@ -41,6 +41,42 @@ class LogicTest {
     fun stepsHaveAFloor() = assertEquals(2, Grid.steps(5f, 10f, 2))
 }
 
+class SizesTest {
+    @Test
+    fun nearlyTheSameSizeIsOne() {
+        val s = Sizes.distinct(listOf(150f to 150f, 152f to 149f, 300f to 120f))
+        assertEquals(listOf(150f to 150f, 300f to 120f), s)
+    }
+
+    @Test
+    fun atMostThree() = assertEquals(3, Sizes.distinct(List(5) { (100f + it * 50) to 100f }).size)
+
+    @Test
+    fun emptySizesAreDropped() = assertEquals(listOf(100f to 80f), Sizes.distinct(listOf(0f to 0f, 100f to 80f)))
+
+    @Test
+    fun smallFacesGetTheFullDensity() =
+        assertEquals(2.5f, Sizes.scale(listOf(150f to 150f), 3f, 2.5f, 1_200_000f, 3_000_000f), 0.001f)
+
+    @Test
+    fun aBigFaceIsCapped() {
+        val u = Sizes.scale(listOf(400f to 800f), 3f, 2.5f, 1_200_000f, 10_000_000f)
+        assertTrue(400 * 800 * u * u <= 1_200_000f * 1.001f)
+    }
+
+    @Test
+    fun facesShareTheBudget() {
+        val sizes = listOf(350f to 500f, 700f to 250f, 400f to 400f)
+        val u = Sizes.scale(sizes, 3f, 2.5f, 1_200_000f, 1_500_000f)
+        val total = sizes.sumOf { (it.first * it.second * u * u).toDouble() }
+        assertTrue(total <= 1_500_000.0 * 1.001)
+        assertTrue(u < 2.5f)
+    }
+
+    @Test
+    fun theBudgetIsAScreenfulAndAHalfWithAMargin() = assertEquals(1080f * 2400 * 0.9f, Sizes.budget(1080, 2400), 1f)
+}
+
 class UpcomingTest {
     private val oct2 = java.time.LocalDate.of(2026, 10, 2)
 
@@ -100,4 +136,71 @@ class UpcomingTest {
     @Test
     fun aSpecialDayIsItsName() =
         assertEquals("Trip to Goa", Upcoming.occasion(listOf(Day("a", "Trip to Goa", 12, 20, Day.Kind.SPECIAL))))
+
+    @Test
+    fun sizesFallIntoTheirClasses() {
+        assertEquals(SizeClass.SMALL, Classes.of(150f, 150f))
+        assertEquals(SizeClass.WIDE, Classes.of(320f, 150f))
+        assertEquals(SizeClass.WIDE, Classes.of(330f, 80f))
+        assertEquals(SizeClass.TALL, Classes.of(150f, 320f))
+        assertEquals(SizeClass.LARGE, Classes.of(320f, 300f))
+        // Nearly square but small is still small.
+        assertEquals(SizeClass.SMALL, Classes.of(200f, 160f))
+        assertEquals(SizeClass.SMALL, Classes.of(0f, 0f))
+    }
+}
+
+class TapsTest {
+    private fun photos(n: Int) = List(n) { "p$it.jpg" }
+
+    @Test
+    fun anEmptyPhotoOpensThePicker() =
+        assertEquals(Act.Editor(Start.PHOTOS), Taps.face(Widget(Kind.PHOTO), 0, 0, false))
+
+    @Test
+    fun severalPhotosOnTapShowTheNext() =
+        assertEquals(Act.Next, Taps.face(Widget(Kind.PHOTO, photos = photos(2), change = Change.TAP), 2, 0, false))
+
+    @Test
+    fun onePhotoOrATimedChangeOpensTheEditor() {
+        assertEquals(Act.Editor(Start.NONE), Taps.face(Widget(Kind.PHOTO, photos = photos(1), change = Change.TAP), 1, 0, false))
+        assertEquals(Act.Editor(Start.NONE), Taps.face(Widget(Kind.PHOTO, photos = photos(3), change = Change.DAY), 3, 0, false))
+    }
+
+    @Test
+    fun missingPhotosCountAsNone() =
+        assertEquals(Act.Editor(Start.PHOTOS), Taps.face(Widget(Kind.PHOTO, photos = photos(3)), 0, 0, false))
+
+    @Test
+    fun aClockOpensTheAlarms() = assertEquals(Act.Alarms, Taps.face(Widget(Kind.CLOCK), 0, 0, false))
+
+    @Test
+    fun aCountdownCelebratesOnTheDay() {
+        assertEquals(Act.Celebrate, Taps.face(Widget(Kind.COUNTDOWN), 0, 0, true))
+        assertEquals(Act.Editor(Start.DATES), Taps.face(Widget(Kind.COUNTDOWN), 0, 0, false))
+    }
+
+    @Test
+    fun aNoteOpensItsWords() = assertEquals(Act.Editor(Start.NOTE), Taps.face(Widget(Kind.NOTE), 0, 0, false))
+
+    @Test
+    fun appsOpenTheListOnlyWhenEmpty() {
+        assertEquals(Act.Editor(Start.APPS), Taps.face(Widget(Kind.APPS), 0, 0, false))
+        assertEquals(Act.Editor(Start.NONE), Taps.face(Widget(Kind.APPS, apps = listOf("a/.A")), 0, 1, false))
+    }
+}
+
+class ContrastTest {
+    @Test
+    fun blackOnWhiteIsTwentyOne() = assertEquals(21.0, Contrast.ratio(0xFF000000.toInt(), 0xFFFFFFFF.toInt()), 0.01)
+
+    @Test
+    fun theSameColourIsOne() = assertEquals(1.0, Contrast.ratio(0xFF808080.toInt(), 0xFF808080.toInt()), 0.001)
+
+    @Test
+    fun theFixedAccentsRead() {
+        // Mustard paper with its deep red, post red paper with its light mustard.
+        assertTrue(Contrast.ratio(0xFFE2B13C.toInt(), 0xFF96281E.toInt()) >= 3.0)
+        assertTrue(Contrast.ratio(0xFFC8402F.toInt(), 0xFFFFD66E.toInt()) >= 3.0)
+    }
 }

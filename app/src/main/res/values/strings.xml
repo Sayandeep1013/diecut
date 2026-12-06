@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="widget_face">Diecut widget</string>
-    <string name="widget_tap">Open app</string>
-    <string name="widget_photo">A photo, cut to a shape</string>
-    <string name="widget_clock">A clock, cut to a shape</string>
-    <string name="widget_apps">Your apps, cut to a shape</string>
-    <string name="widget_dates">Days to go to a birthday or any date</string>
+    <string name="widget_tap">Open</string>
+    <string name="widget_small">A small card: a photo, a clock, a note or a countdown</string>
+    <string name="widget_wide">A wide card: a postcard, a dock of apps, a clock and a date</string>
+    <string name="widget_large">A large card: a polaroid, a cameo, a desk</string>
+    <string name="widget_tall">A tall card: a film strip, a ticket for the day</string>
 </resources>

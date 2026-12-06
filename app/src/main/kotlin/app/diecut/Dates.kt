@@ -10,6 +10,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.provider.ContactsContract
 import org.json.JSONArray
 import org.json.JSONObject
@@ -58,10 +59,10 @@ object DayBook {
 
     fun newId(): String = UUID.randomUUID().toString()
 
-    /** The dates a widget follows: all of them, or the ones chosen for it. */
-    fun forSpec(ctx: Context, spec: Spec): List<Day> {
+    /** The dates a countdown widget follows: all of them, or the ones chosen for it. */
+    fun forWidget(ctx: Context, w: Widget?): List<Day> {
         val all = all(ctx)
-        return if (spec.allDates) all else all.filter { it.id in spec.dates }
+        return if (w == null || w.allDates) all else all.filter { it.id in w.dates }
     }
 }
 
@@ -86,24 +87,74 @@ object ContactDates {
             null,
         )?.use { c ->
             while (c.moveToNext()) {
-                val key = c.getString(0) ?: continue
-                val name = c.getString(1) ?: continue
-                val (month, day) = monthDay(c.getString(2) ?: continue) ?: continue
-                val type = c.getInt(3)
-                val kind = when (type) {
-                    ContactsContract.CommonDataKinds.Event.TYPE_BIRTHDAY -> Day.Kind.BIRTHDAY
-                    ContactsContract.CommonDataKinds.Event.TYPE_ANNIVERSARY -> Day.Kind.ANNIVERSARY
-                    else -> Day.Kind.SPECIAL
-                }
-                val label = c.getString(4)
-                val shown = if (kind == Day.Kind.SPECIAL && !label.isNullOrBlank()) "$name's $label" else name
-                out += Day(DayBook.newId(), shown, month, day, kind, source = "$key|$type")
+                out += day(c.getString(0) ?: continue, c.getString(1) ?: continue, c.getString(2), c.getInt(3), c.getString(4)) ?: continue
             }
         }
         return out.distinctBy { it.source }.sortedBy { it.name.lowercase() }
     }
 
+    /** A contact's event as a date ([key] is its lookup key, so the same one is not added twice). */
+    fun day(key: String, name: String, start: String?, type: Int, label: String?): Day? {
+        val (month, day) = monthDay(start ?: return null) ?: return null
+        val kind = when (type) {
+            ContactsContract.CommonDataKinds.Event.TYPE_BIRTHDAY -> Day.Kind.BIRTHDAY
+            ContactsContract.CommonDataKinds.Event.TYPE_ANNIVERSARY -> Day.Kind.ANNIVERSARY
+            else -> Day.Kind.SPECIAL
+        }
+        val shown = if (kind == Day.Kind.SPECIAL && !label.isNullOrBlank()) "$name's $label" else name
+        return Day(DayBook.newId(), shown, month, day, kind, source = "$key|$type")
+    }
+
     fun monthDay(s: String) = Upcoming.monthDay(s)
+}
+
+/**
+ * One contact chosen in the system's contact picker, which needs no
+ * permission: the picker lets the app read that one contact. Its name is
+ * always there; its birthday and anniversary only where the phone's
+ * contacts let the picked contact's details be read too, so [Picked.days]
+ * may be empty and the date is then set by hand.
+ */
+object ContactPick {
+    class Picked(val name: String, val days: List<Day>)
+
+    fun read(ctx: Context, contact: Uri): Picked? {
+        val r = ctx.contentResolver
+        var name: String? = null
+        var key: String? = null
+        try {
+            r.query(contact, arrayOf(ContactsContract.Contacts.DISPLAY_NAME, ContactsContract.Contacts.LOOKUP_KEY), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    name = c.getString(0)
+                    key = c.getString(1)
+                }
+            }
+        } catch (e: Exception) {
+            return null
+        }
+        val who = name?.takeIf { it.isNotBlank() } ?: return null
+        val days = mutableListOf<Day>()
+        val lookup = key
+        if (lookup != null) try {
+            val event = ContactsContract.CommonDataKinds.Event.CONTENT_ITEM_TYPE
+            r.query(
+                Uri.withAppendedPath(contact, ContactsContract.Contacts.Entity.CONTENT_DIRECTORY),
+                arrayOf(
+                    ContactsContract.CommonDataKinds.Event.START_DATE,
+                    ContactsContract.CommonDataKinds.Event.TYPE,
+                    ContactsContract.CommonDataKinds.Event.LABEL,
+                ),
+                "${ContactsContract.Contacts.Entity.MIMETYPE}=?", arrayOf(event), null,
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    days += ContactDates.day(lookup, who, c.getString(0), c.getInt(1), c.getString(2)) ?: continue
+                }
+            }
+        } catch (e: Exception) {
+            // Not allowed past the contact itself (a SecurityException): the name will do.
+        }
+        return Picked(who, days.distinctBy { it.source })
+    }
 }
 
 /**

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A live clock or date in one font, added over a widget's face and moved onto the place drawn for it. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <LinearLayout
+        android:id="@+id/clock_box"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_gravity="top|start"
+        android:gravity="center"
+        android:orientation="vertical">
+
+        <TextClock
+            android:id="@+id/time"
+            style="@style/WidgetTime"
+            android:fontFamily="serif-monospace" />
+
+        <TextClock
+            android:id="@+id/date"
+            style="@style/WidgetDate"
+            android:fontFamily="serif-monospace" />
+    </LinearLayout>
+</FrameLayout>
