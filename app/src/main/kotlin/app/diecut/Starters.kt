@@ -26,6 +26,8 @@ enum class Starter(
 ) {
     PHOTO_STAMP("Photo stamp", "One photo, or a few", Group.PEOPLE, SizeClass.SMALL, Widget(Kind.PHOTO, shape = Shape.STAMP, palette = "paper")),
     POLAROID("Polaroid", "With a line of your own", Group.PEOPLE, SizeClass.SMALL, Widget(Kind.PHOTO, shape = Shape.POLAROID, palette = "paper")),
+    PHOTO_STACK("Photo stack", "Swipe through a few", Group.PEOPLE, SizeClass.SMALL, Widget(Kind.PHOTO, shape = Shape.STAMP, palette = "paper", change = Change.SWIPE)),
+    COLLAGE("Collage", "Photos scattered like prints", Group.PEOPLE, SizeClass.WIDE, Widget(Kind.COLLAGE, palette = "paper")),
     BIRTHDAY_TICKET("Birthday ticket", "Days to their day", Group.PEOPLE, SizeClass.WIDE, Widget(Kind.COUNTDOWN, shape = Shape.TICKET, palette = "mustard")),
     ARCH_PHOTO("Arch", "A photo in a window", Group.PEOPLE, SizeClass.SMALL, Widget(Kind.PHOTO, shape = Shape.ARCH, palette = "paper")),
     CLOCK_FACE("Clock face", "Hands, always right", Group.LOOKS, SizeClass.SMALL, Widget(Kind.CLOCK, shape = Shape.CIRCLE, palette = "ink", analogue = true)),
@@ -45,6 +47,13 @@ enum class Starter(
         Kind.NOTE -> template.copy(note = "Call Nani on Sunday.")
         Kind.APPS -> template.copy(apps = apps.take(4))
         Kind.CLOCK -> template
+        Kind.COLLAGE -> template.copy(sample = true).withCards(
+            listOf(
+                Card("", Shape.STAMP, x = 0.24f, y = 0.47f, size = 0.62f, angle = -8f),
+                Card("", Shape.POLAROID, x = 0.5f, y = 0.52f, size = 0.8f, angle = 5f),
+                Card("", Shape.STAMP, x = 0.77f, y = 0.45f, size = 0.6f, angle = 9f),
+            ),
+        )
     }
 
     companion object {

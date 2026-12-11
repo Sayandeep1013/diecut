@@ -393,7 +393,8 @@ fun WidgetPicture(w: Widget?, wDp: Float, hDp: Float, scale: Float, modifier: Mo
 
 /** "A photo, stamp, paper": what a widget is, for TalkBack. */
 fun describe(ctx: Context, w: Widget): String =
-    "${w.kind.label}, ${w.shape.label.lowercase()}, ${Palettes.resolve(ctx, w.palette).label.lowercase()}"
+    if (w.kind == Kind.COLLAGE) "A collage of ${w.cards.size} photos, ${Palettes.resolve(ctx, w.palette).label.lowercase()}"
+    else "${w.kind.label}, ${w.shape.label.lowercase()}, ${Palettes.resolve(ctx, w.palette).label.lowercase()}"
 
 /** The kind's one-word name: "Photo", "Clock". */
 val Kind.noun: String
@@ -403,6 +404,7 @@ val Kind.noun: String
         Kind.COUNTDOWN -> "Countdown"
         Kind.NOTE -> "Note"
         Kind.APPS -> "Apps"
+        Kind.COLLAGE -> "Collage"
     }
 
 /** A widget's state kept across rotation and process death, as its own JSON. */

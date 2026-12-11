@@ -306,6 +306,56 @@ def preview_dates():
     save(img, "widget_preview_dates", w, h)
 
 
+def _stamp_card(w, h, pic_seed=0):
+    """A paper stamp at w x h px with a stand-in photo in it (Shape.STAMP)."""
+    hole = max(2.6, min(4.2, min(w, h) / SS / 2 * 0.024)) * 2 * SS
+    mask = Image.new("L", (w, h), 255)
+    md = ImageDraw.Draw(mask)
+    for length, horizontal in ((w, True), (h, False)):
+        n = max(2, round(length / (hole * 3.6)))
+        for i in range(n + 1):
+            p = length * i / n
+            for edge in (0, h if horizontal else w):
+                cx, cy = (p, edge) if horizontal else (edge, p)
+                md.ellipse((cx - hole, cy - hole, cx + hole, cy + hole), fill=0)
+    img = Image.new("RGBA", (w, h), (255, 253, 248, 255))
+    m = int(hole * 2.7)
+    img.paste(landscape(w - 2 * m, h - 2 * m), (m, m))
+    img.putalpha(mask)
+    return img
+
+
+def _polaroid_card(w, h):
+    """A polaroid at w x h px (Shape.POLAROID): a thin border and a deep band below."""
+    img = Image.new("RGBA", (w, h), (255, 253, 248, 255))
+    side = int(min(w, h) * 0.065)
+    bottom = max(int(side * 2.6), int(h * 0.2))
+    img.paste(landscape(w - 2 * side, h - side - bottom), (side, side))
+    return img
+
+
+def preview_collage():
+    """Three photo cards laid on at a slant, with soft shadows (Kind.COLLAGE)."""
+    from PIL import ImageFilter
+    w, h = 600, 300
+    W, H = w * SS, h * SS
+    out = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    cards = [
+        (_stamp_card(int(H * 0.62 * 1.3), int(H * 0.62)), 0.24, 0.47, 8),
+        (_polaroid_card(int(H * 0.8 * 0.84), int(H * 0.8)), 0.5, 0.52, -5),
+        (_stamp_card(int(H * 0.6 * 1.3), int(H * 0.6)), 0.77, 0.45, -9),
+    ]
+    for card, x, y, angle in cards:
+        turned = card.rotate(angle, resample=Image.BICUBIC, expand=True)
+        cx, cy = int(W * x - turned.width / 2), int(H * y - turned.height / 2)
+        shadow = Image.new("RGBA", turned.size, (0, 0, 0, 0))
+        shadow.putalpha(turned.getchannel("A").point(lambda a: a * 90 // 255))
+        shadow = shadow.filter(ImageFilter.GaussianBlur(3 * SS))
+        out.alpha_composite(shadow, (cx, cy + 3 * SS))
+        out.alpha_composite(turned, (cx, cy))
+    save(out, "widget_preview_collage", w, h)
+
+
 if __name__ == "__main__":
     confetti("confetti", 100, 100, 34, 7)
     confetti("confetti_wide", 300, 100, 60, 11)
@@ -315,4 +365,5 @@ if __name__ == "__main__":
     preview_clock()
     preview_apps()
     preview_note()
+    preview_collage()
     print("ok")

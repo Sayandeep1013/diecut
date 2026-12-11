@@ -97,6 +97,22 @@ object Renderer {
         val pal = Palettes.resolve(ctx, w.palette)
         // Pictures that are gone (not restored onto a new phone, say) are passed over.
         val shown = Photos.present(ctx, w)
+        if (shown.kind == Kind.COLLAGE) {
+            // No paper of its own: the cards lie straight on the wallpaper.
+            if (shown.cards.isEmpty()) {
+                val r = RectF(wDp * 0.3f, hDp * 0.14f, wDp * 0.7f, hDp * 0.86f)
+                c.drawRoundRect(r, 6f, 6f, fill(mix(pal.paper, pal.ink, 0.06f)))
+                prompt(c, "Add photos", r, pal.ink)
+            } else {
+                Collage.draw(ctx, c, shown, wDp, hDp, u)
+            }
+            return Face(bmp, u, emptyList(), emptyList(), false, Taps.face(shown, shown.cards.size, 0, false))
+        }
+        // The swipe stack in the app's previews: the cards behind peek out above, as the launcher shows them.
+        if (preview && shown.kind == Kind.PHOTO && shown.change == Change.SWIPE && (shown.photos.size >= 2 || shown.sample)) {
+            stacked(ctx, c, shown, wDp, hDp, u)
+            return Face(bmp, u, emptyList(), emptyList(), false, Act.Editor(Start.NONE))
+        }
         val cut = shown.shape.cut(wDp, hDp, cells(shown, wDp, hDp))
         c.drawPath(cut.outline, fill(pal.paper))
         cut.band?.let { c.drawPath(it, fill(pal.ink)) }
@@ -129,8 +145,26 @@ object Renderer {
                 if (cut.frames != null) ground(c, cut, pal)
                 taps += apps(ctx, c, shown, cut, u, pal)
             }
+            Kind.COLLAGE -> {}
         }
         return Face(bmp, u, taps, lives, party, Taps.face(shown, shown.photos.size, taps.size, party))
+    }
+
+    /** A stack of [w]'s photos: the current one in front, the next two smaller and higher behind it. */
+    private fun stacked(ctx: Context, c: Canvas, w: Widget, wDp: Float, hDp: Float, u: Float) {
+        val cw = wDp * 0.86f
+        val ch = hDp * 0.84f
+        val top = hDp - ch - 2f
+        val count = if (w.sample) 3 else min(3, w.photos.size)
+        val dim = Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setScale(0.82f, 0.82f, 0.82f, 1f) }) }
+        val plain = Paint(Paint.FILTER_BITMAP_FLAG)
+        for (i in count - 1 downTo 0) {
+            val k = 1f - 0.07f * i
+            val card = w.copy(change = Change.TAP, photoIndex = (w.photoIndex + i).mod(max(1, if (w.sample) 3 else w.photos.size)))
+            val face = render(ctx, card, cw, ch, u, preview = true).bitmap
+            val dst = RectF((wDp - cw * k) / 2, top - i * hDp * 0.05f, (wDp + cw * k) / 2, top - i * hDp * 0.05f + ch * k)
+            c.drawBitmap(face, null, dst, if (i == 0) plain else dim)
+        }
     }
 
     /** [w]'s face drawn with its clocks in it: the app's previews. */
@@ -169,7 +203,7 @@ object Renderer {
             val frames = cut.frames
             if (frames == null) {
                 val win = cut.windowRect
-                crop(c, Samples.picture(0, (max(win.width(), win.height()) * u).roundToInt()), win, cut.window, pal)
+                crop(c, Samples.picture(w.photoIndex, (max(win.width(), win.height()) * u).roundToInt()), win, cut.window, pal)
             } else {
                 for ((i, f) in frames.withIndex()) {
                     crop(c, Samples.picture(i, (max(f.width(), f.height()) * u).roundToInt()), f, Path().apply { addRoundRect(f, 2f, 2f, Path.Direction.CW) }, pal)

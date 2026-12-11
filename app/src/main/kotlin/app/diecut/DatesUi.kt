@@ -123,7 +123,8 @@ fun DatesManager(selected: List<String>?, onToggle: ((String) -> Unit)?, onChang
         val fresh = picked.days.filter { d -> have.none { it.source == d.source } }
         val now = LocalDate.now()
         when {
-            picked.days.isEmpty() -> editing = Day(DayBook.newId(), picked.name, now.monthValue, now.dayOfMonth)
+            // Month and day 0: not chosen yet (the dialog asks for them).
+            picked.days.isEmpty() -> editing = Day(DayBook.newId(), picked.name, 0, 0)
             // Already in the book: open it as it is.
             fresh.isEmpty() -> editing = have.first { it.source == picked.days[0].source }
             fresh.size == 1 -> editing = fresh[0]
@@ -131,22 +132,44 @@ fun DatesManager(selected: List<String>?, onToggle: ((String) -> Unit)?, onChang
         }
     }
     val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    var askNotify by remember { mutableStateOf(false) }
     fun changed() {
         days = DayBook.all(ctx)
         onChanged()
         DayAlarms.schedule(ctx)
-        // The morning reminder needs notifications: asked once, when there is first something to remind of.
+        // The reminder needs notifications: offered once, when there is first something to remind of, and said why first.
         val asked = ctx.getSharedPreferences("ui", Context.MODE_PRIVATE)
-        if (days.isNotEmpty() && !asked.getBoolean("askedNotify", false) &&
+        if (days.isNotEmpty() && Reminders.on(ctx) && !asked.getBoolean("askedNotify", false) &&
             ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
         ) {
             asked.edit().putBoolean("askedNotify", true).apply()
-            notify.launch(Manifest.permission.POST_NOTIFICATIONS)
+            askNotify = true
         }
+    }
+    if (askNotify) {
+        AlertDialog(
+            onDismissRequest = { askNotify = false },
+            title = { Text("A reminder on the day?") },
+            text = {
+                Text(
+                    "On each birthday and special day, Diecut can send one notification at ${Reminders.label(ctx)}, with the message you saved. " +
+                        "You can change the time or turn it off in Settings.",
+                    color = Ui.dim,
+                )
+            },
+            confirmButton = {
+                TextLink("Yes, remind me", onClick = {
+                    askNotify = false
+                    notify.launch(Manifest.permission.POST_NOTIFICATIONS)
+                })
+            },
+            dismissButton = { TextLink("Not now", onClick = { askNotify = false }, color = Ui.dim) },
+            containerColor = Ui.muted,
+        )
     }
 
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        PrimaryButton("Add a date", onClick = { editing = Day(DayBook.newId(), "", LocalDate.now().monthValue, LocalDate.now().dayOfMonth) })
+        PrimaryButton("Add a date", onClick = { editing = Day(DayBook.newId(), "", 0, 0) })
         OutlineButton("Pick a contact", onClick = { pickContact.launch(null) })
         OutlineButton("Import from contacts", onClick = { importing = true })
     }
@@ -224,8 +247,10 @@ fun DatesManager(selected: List<String>?, onToggle: ((String) -> Unit)?, onChang
 private fun DayDialog(day: Day, isNew: Boolean, onDismiss: () -> Unit, onSave: (Day) -> Unit, onDelete: () -> Unit) {
     var name by remember { mutableStateOf(day.name) }
     var kind by remember { mutableStateOf(day.kind) }
+    // A new date starts with none chosen (0), so today is never saved by mistake.
     var month by remember { mutableStateOf(day.month) }
     var dayOf by remember { mutableStateOf(day.day) }
+    val dated = month in 1..12 && dayOf in 1..31
     var message by remember { mutableStateOf(day.message) }
     var picking by remember { mutableStateOf(false) }
     AlertDialog(
@@ -233,8 +258,12 @@ private fun DayDialog(day: Day, isNew: Boolean, onDismiss: () -> Unit, onSave: (
         title = { Text(if (isNew) "Add a date" else "Change this date") },
         confirmButton = {
             TextLink("Save", onClick = {
-                if (name.isNotBlank()) onSave(day.copy(name = name.trim(), kind = kind, month = month, day = dayOf, message = message.trim()))
-            }, color = if (name.isNotBlank()) Ui.fg else Ui.faint)
+                when {
+                    name.isBlank() -> {}
+                    !dated -> picking = true
+                    else -> onSave(day.copy(name = name.trim(), kind = kind, month = month, day = dayOf, message = message.trim()))
+                }
+            }, color = if (name.isNotBlank() && dated) Ui.fg else Ui.faint)
         },
         dismissButton = {
             Row {
@@ -252,7 +281,7 @@ private fun DayDialog(day: Day, isNew: Boolean, onDismiss: () -> Unit, onSave: (
                 )
                 Segmented(Day.Kind.entries, kind, { it.label }, Modifier.fillMaxWidth(), fill = true) { kind = it }
                 OutlineButton(
-                    LocalDate.of(2024, month, dayOf).format(DateTimeFormatter.ofPattern("d MMMM")),
+                    if (dated) LocalDate.of(2024, month, dayOf).format(DateTimeFormatter.ofPattern("d MMMM")) else "Choose the date",
                     onClick = { picking = true }, modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
@@ -267,7 +296,10 @@ private fun DayDialog(day: Day, isNew: Boolean, onDismiss: () -> Unit, onSave: (
     if (picking) {
         // The year is not kept: the date comes round every year.
         val year = if (month == 2 && dayOf == 29) 2028 else LocalDate.now().year
-        val state = rememberDatePickerState(initialSelectedDateMillis = LocalDate.of(year, month, dayOf).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
+        // Not chosen yet: the picker opens on this month with nothing selected.
+        val state = rememberDatePickerState(
+            initialSelectedDateMillis = if (dated) LocalDate.of(year, month, dayOf).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() else null,
+        )
         DatePickerDialog(
             onDismissRequest = { picking = false },
             confirmButton = {

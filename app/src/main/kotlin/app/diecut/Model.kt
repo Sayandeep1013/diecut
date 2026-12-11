@@ -14,7 +14,8 @@ enum class Kind(val label: String, val title: String, val blurb: String) {
     CLOCK("A clock", "Your clock", "Always the right time"),
     COUNTDOWN("A countdown", "Your countdown", "Days to a birthday"),
     NOTE("A note", "Your note", "A few words to remember"),
-    APPS("Your favourite apps", "Your apps", "Up to six, one tap away");
+    APPS("Your favourite apps", "Your apps", "Up to six, one tap away"),
+    COLLAGE("A collage", "Your collage", "A few photos, scattered");
 
     /** The shapes this kind looks right in, the first being its default. Every pair is designed and tested. */
     val looks: List<Shape>
@@ -24,12 +25,14 @@ enum class Kind(val label: String, val title: String, val blurb: String) {
             COUNTDOWN -> listOf(Shape.TICKET, Shape.SCALLOP, Shape.STAMP, Shape.CIRCLE, Shape.SQUIRCLE)
             NOTE -> listOf(Shape.STAMP, Shape.TICKET, Shape.POLAROID, Shape.SQUIRCLE)
             APPS -> listOf(Shape.TICKET, Shape.SQUIRCLE, Shape.FILM, Shape.STAMP)
+            // Each card has its own look (Collage.SHAPES); the collage itself has none to choose.
+            COLLAGE -> listOf(Shape.STAMP)
         }
 
     /** The colour a new widget of this kind starts in. */
     val palette: String
         get() = when (this) {
-            PHOTO, NOTE, APPS -> "paper"
+            PHOTO, NOTE, APPS, COLLAGE -> "paper"
             CLOCK -> "ink"
             COUNTDOWN -> "mustard"
         }
@@ -38,7 +41,7 @@ enum class Kind(val label: String, val title: String, val blurb: String) {
     val size: SizeClass
         get() = when (this) {
             PHOTO, CLOCK, NOTE -> SizeClass.SMALL
-            COUNTDOWN, APPS -> SizeClass.WIDE
+            COUNTDOWN, APPS, COLLAGE -> SizeClass.WIDE
         }
 }
 
@@ -50,11 +53,22 @@ enum class SizeClass(val label: String, val cols: Int, val rows: Int, val w: Flo
     TALL("Tall", 2, 4, 150f, 300f),
 }
 
-/** When a photo widget with several photos moves on to the next. */
-enum class Change(val label: String, val minutes: Int) {
-    TAP("On tap", 0),
+/**
+ * How a photo widget with several photos moves on to the next: on a tap, by
+ * swiping through a stack of cards, as a slideshow every few [seconds] (the
+ * launcher turns the pages, so it costs no battery), or every hour or day.
+ */
+enum class Change(val label: String, val minutes: Int, val seconds: Int = 0) {
+    TAP("Tap", 0),
+    SWIPE("Swipe", 0),
+    SECONDS_5("5 sec", 0, 5),
+    SECONDS_30("30 sec", 0, 30),
+    MINUTE("1 min", 0, 60),
     HOUR("Hourly", 60),
-    DAY("Daily", 24 * 60),
+    DAY("Daily", 24 * 60);
+
+    /** Shown as cards the launcher holds and turns itself: the stack, or the slideshow. */
+    val cards: Boolean get() = this == SWIPE || seconds > 0
 }
 
 /**
@@ -110,6 +124,9 @@ data class Widget(
     val allDates: Boolean = true,
     val dates: List<String> = emptyList(),
 
+    // Collage: its cards, bottom first. [photos] always lists their pictures too, so keeping and pruning pictures needs nothing more.
+    val cards: List<Card> = emptyList(),
+
     /** A showcase (a Home tile, a picker preview): sample pictures and dates stand in for yours. Never saved. */
     val sample: Boolean = false,
 ) {
@@ -123,7 +140,11 @@ data class Widget(
             Kind.COUNTDOWN -> true
             Kind.NOTE -> note.isNotBlank()
             Kind.APPS -> apps.isNotEmpty()
+            Kind.COLLAGE -> cards.isNotEmpty()
         }
+
+    /** A collage with [c] as its cards, its pictures listed to match. */
+    fun withCards(c: List<Card>): Widget = copy(cards = c, photos = c.map { it.photo })
 
     /** The same widget as another kind; a shape that kind does not use becomes its default. */
     fun asKind(k: Kind): Widget = copy(kind = k, shape = if (shape in k.looks) shape else k.looks.first())
@@ -137,6 +158,7 @@ data class Widget(
         put("note", note)
         put("apps", JSONArray(apps)); put("mono", mono); put("labels", labels)
         put("allDates", allDates); put("dates", JSONArray(dates))
+        put("cards", JSONArray(cards.map { it.toJson() }))
     }.toString()
 
     companion object {
@@ -182,7 +204,8 @@ data class Widget(
                 labels = o.optBoolean("labels"),
                 allDates = o.optBoolean("allDates", true),
                 dates = strings(o, "dates"),
-            )
+                cards = o.optJSONArray("cards")?.let { a -> List(a.length()) { Card.fromJson(a.getJSONObject(it)) } }.orEmpty().take(Collage.MAX_CARDS),
+            ).let { if (it.kind == Kind.COLLAGE) it.withCards(it.cards) else it }
         }
 
         /** Version 2: a card with pieces. Its main piece (the first that fills, else the first) becomes the widget. */

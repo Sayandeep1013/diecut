@@ -36,10 +36,12 @@ object Photos {
 
     /** [w] with only the pictures still in app storage, on the same one where it can be. */
     fun present(ctx: Context, w: Widget): Widget {
-        if (w.photos.isEmpty()) return w
+        // A showcase's cards have sample pictures, not files.
+        if (w.photos.isEmpty() || w.sample) return w
         val dir = Store.photoDir(ctx)
         val kept = w.photos.filter { File(dir, it).isFile }
         if (kept.size == w.photos.size) return w
+        if (w.kind == Kind.COLLAGE) return w.withCards(w.cards.filter { it.photo in kept })
         val index = kept.indexOf(w.currentPhoto()).coerceAtLeast(0)
         return w.copy(photos = kept, photoIndex = index)
     }

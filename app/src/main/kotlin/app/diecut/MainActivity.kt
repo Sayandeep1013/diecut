@@ -68,7 +68,11 @@ class MainActivity : ComponentActivity() {
         DayAlarms.schedule(this)
         // The widget picker's pictures, drawn by the app (Android 15 and later); off the main thread.
         val app = applicationContext
-        Thread { runCatching { WidgetDraw.publishPreviews(app) } }.start()
+        Thread {
+            runCatching { WidgetDraw.publishPreviews(app) }
+            // Opening the app puts right any widget a phone's battery saver left behind.
+            runCatching { WidgetDraw.drawAll(app) }
+        }.start()
         setContent {
             DiecutTheme {
                 Home(
@@ -76,6 +80,7 @@ class MainActivity : ComponentActivity() {
                     onStarter = { s -> startActivity(Intent(this, EditorActivity::class.java).putExtra(WidgetDraw.EXTRA_STARTER, s.name)) },
                     onPlaced = { id -> startActivity(WidgetDraw.editorIntent(this, id)) },
                     onDates = { startActivity(Intent(this, DatesActivity::class.java)) },
+                    onSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
                 )
             }
         }
@@ -103,7 +108,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Home(tick: Int, onStarter: (Starter) -> Unit, onPlaced: (Int) -> Unit, onDates: () -> Unit) {
+private fun Home(tick: Int, onStarter: (Starter) -> Unit, onPlaced: (Int) -> Unit, onDates: () -> Unit, onSettings: () -> Unit) {
     val ctx = LocalContext.current
     val ids by produceState(emptyList<Int>(), tick) {
         value = withContext(Dispatchers.Default) { runCatching { WidgetDraw.allIds(ctx) }.getOrDefault(emptyList()) }
@@ -113,8 +118,12 @@ private fun Home(tick: Int, onStarter: (Starter) -> Unit, onPlaced: (Int) -> Uni
         Modifier.fillMaxSize().background(Ui.bg).systemBarsPadding().verticalScroll(rememberScrollState()),
     ) {
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 4.dp)) {
-            Brand()
-            Spacer(Modifier.height(22.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Brand()
+                Spacer(Modifier.weight(1f))
+                TextLink("Settings", onClick = onSettings, color = Ui.dim)
+            }
+            Spacer(Modifier.height(14.dp))
             Text(
                 "Your people, your home screen, cut from paper.",
                 fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.9).sp, color = Ui.fg,
@@ -177,7 +186,7 @@ private fun PlacedItem(id: Int, tick: Int, onPlaced: (Int) -> Unit) {
     }
     val shape = RoundedCornerShape(14.dp)
     val p = placed
-    val name = p?.let { "${it.widget.kind.noun} · ${it.widget.shape.label}" } ?: ""
+    val name = p?.let { if (it.widget.kind == Kind.COLLAGE) "Collage · ${it.widget.cards.size} photos" else "${it.widget.kind.noun} · ${it.widget.shape.label}" } ?: ""
     Column(
         Modifier.width(108.dp).clip(shape).background(Ui.card).border(1.dp, Ui.line, shape)
             .clickable(role = SemanticRole.Button, onClickLabel = "Change it") { onPlaced(id) }

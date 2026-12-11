@@ -37,7 +37,7 @@ prompts led nowhere. Free arranging may come back later as one "Arrange" mode.
 
 - Title "Your people, your home screen, cut from paper." and the starters
   (`Starters.kt`) in two rows, one per audience: "For the people you love"
-  (photo stamp, polaroid, birthday ticket, arch) and "For a home screen that
+  (photo stamp, polaroid, photo stack, collage, birthday ticket, arch) and "For a home screen that
   looks good" (clock face, digital clock, ticket dock, note). A design is only
   offered at a size the launcher will really give it (a pinned widget lands at
   its picker entry's size), so the film strip is a look, not a starter. Each
@@ -46,6 +46,13 @@ prompts led nowhere. Free arranging may come back later as one "Arrange" mode.
 - "On your home screen": the widgets already placed, as small renders. Tap one
   to edit it. Empty: "Nothing yet. Pick something above."
 - "Birthdays and special days": opens the dates book (the countdown's source).
+- "Settings" (top right): the reminder (on or off, and its time), help (adding,
+  changing and removing widgets, stacks and slideshows, collages, a widget that
+  stopped changing, with steps per phone maker), "Report a problem" (GitHub
+  issues), "Share Diecut", privacy, the font's licence and the version.
+
+Opening the app draws every widget again, which puts right any a battery saver
+left behind.
 
 Tapping a tile opens **Make it yours** on that design. Photo designs open the
 photo picker at once, the dock the app list, the note the keyboard, and the
@@ -62,7 +69,12 @@ From top to bottom:
    words, apps → app list, countdown → choose dates). A hint under it says so.
 3. **What's on it** (per kind):
    - Photo: a strip of the chosen photos plus an "Add" tile. Tap a photo for
-     "Show first" or "Remove".
+     "Show first" or "Remove". With 2 or more photos, "Change photo" right
+     under it: Tap / Swipe / 5 sec / 30 sec / 1 min / Hourly / Daily, with a
+     line saying what the choice does on the home screen.
+   - Collage: the preview is a canvas instead (below), then its photos (tap one
+     to pick it), "Add" and "From your widgets"; for the picked photo its look
+     (Stamp / Polaroid / Frame) and "Remove"; "Shuffle the layout".
    - Apps: the chosen icons plus "Edit". At most 6.
    - Note: the words, tap to edit.
    - Countdown: "Counting down to: every date (3)" plus "Change".
@@ -76,11 +88,12 @@ From top to bottom:
 
 | Kind | Options |
 |---|---|
-| Photo | Change photo: On tap / Hourly / Daily (only with 2+ photos). Caption (only for the Polaroid look). |
+| Photo | Caption (only for the Polaroid look). |
 | Clock | Hands / Numbers. Show the date, Font (only with Numbers). |
 | Countdown | none (More is hidden) |
 | Note | Font: Sans / Serif / Typewriter / Bold |
 | Apps | One-colour icons. Show names. |
+| Collage | none (More is hidden) |
 
 A placed widget's changes are kept only when you press Save; going back with
 changes asks "Discard changes?". A new widget is only created when the
@@ -96,21 +109,46 @@ shows the person's own design. Then the app always says what happened:
 - A launcher that can't add widgets for apps: three steps to place it by hand;
   the design waits as the first choice in that kind's set-up.
 
+### Photo stacks and slideshows
+
+"Swipe" shows the photos as a stack of cards (`StackView`); the ones behind
+peek out above, and swiping up or down goes through them. The seconds and
+minute choices are a slideshow (`AdapterViewFlipper` with a flip interval),
+which the launcher turns while the widget is on screen: no alarms, no battery.
+Both draw each photo as its own card (`PhotoCards`, a `RemoteViewsService`),
+cut to the widget's look. Sideways swipes can't work: the launcher keeps them
+for changing pages. Tapping a card opens the editor.
+
+### Collage
+
+One widget, up to six photos, each a little stamp, polaroid or framed print
+laid on at a slant with a soft shadow, the wallpaper showing between them.
+Widgets can't overlap on a home screen, so this is how photos overlap. On the
+canvas: touch a card to lift it to the top, drag to move it, two fingers to
+turn and resize it. A new collage opens "From your photo widgets" when there
+are some (their photos become cards in their looks; the widgets stay until the
+person removes them, and the sheet and the "added" screen say how), else the
+photo picker. It's added at 4x2 and can be resized; the cards keep their places
+as fractions of the widget.
+
 ### Dates
 
 The dates book (birthdays, anniversaries, special days, with an optional
 message): add one, pick a contact, import from contacts. Reached from Home and
-from a countdown's "Change".
+from a countdown's "Change". A new date has no day until one is chosen ("Choose
+the date"), so today is never saved by mistake. Before Android asks for
+notifications, a dialog says what the reminder is ("A reminder on the day?").
 
 ## What a tap on a placed widget does
 
 | Kind | Has content | Empty |
 |---|---|---|
-| Photo | 2+ photos and "On tap": next photo. Otherwise: edit it. | edit it, photo picker open |
+| Photo | 2+ photos and "Tap": next photo. "Swipe": swipe through; a tap on a card edits it. Otherwise: edit it. | edit it, photo picker open |
 | Clock | open the alarms | (never empty) |
 | Countdown | someone's day today: the celebration; otherwise edit it at its dates | edit it at its dates |
 | Note | edit it, words open | edit it, words open |
 | Apps | each icon opens its app; the rest of the card edits it | edit it, app list open |
+| Collage | edit it (the canvas) | edit it, photo picker open |
 
 The launcher's own "Edit" (reconfigure) opens Make it yours for that widget.
 
@@ -131,7 +169,7 @@ the paper shapes stand out.
 | border strong | #2E2E33 | hover, sheet edge |
 | foreground | #FAFAFA | text, primary button |
 | dim | #A1A1AA | secondary text |
-| faint | #71717A | hints, captions |
+| faint | #7C7C85 | hints, captions |
 
 Selection is a white ring (looks, colours), the segmented control's raised
 segment, or a switch. Motion only answers actions: sheets slide, the selected
@@ -139,8 +177,8 @@ look's ring fades in.
 
 ## Sizes
 
-Five entries in the system widget picker, one per kind: Diecut photo, clock
-and note (2x2), countdown and apps (4x2). Each is resizable and redraws at the
+Six entries in the system widget picker, one per kind: Diecut photo, clock
+and note (2x2), countdown, apps and collage (4x2). Each is resizable and redraws at the
 size it is given, and each has a one-line description and its own preview (on
 Android 15 and later drawn by the app from the kind's first design). Added
 from the picker, the set-up offers that kind's designs; skipped, it becomes
@@ -157,6 +195,10 @@ Every combination below must hold before a build is handed over:
   at Small, Wide, Large and Tall.
 - Each prompt (preview and placed widget) leads to its action in one tap.
 - Options appear and vanish with what they depend on (More rows above).
+- A photo widget with 2+ photos in each Change photo mode, the stack swiped both
+  ways and the slideshow turning, at Small and Wide.
+- A collage with 1 and 6 cards; moving, turning, resizing; shuffle; gathering
+  from photo widgets; removing a photo widget whose photo a collage still uses.
 - Switching look keeps content; a photo widget with 1, 2 and 20 photos; apps with
   1 and 6; a note of one word and of 120 characters; a countdown with no dates,
   with dates, on the day.

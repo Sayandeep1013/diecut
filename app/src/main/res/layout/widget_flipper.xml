@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  A photo widget shown as a slideshow: the launcher turns to the next card
+  every few seconds while the widget is on screen (setFlipInterval), so the
+  app does no work and spends no battery.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <AdapterViewFlipper
+        android:id="@+id/flipper"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:autoStart="true"
+        android:flipInterval="5000"
+        android:loopViews="true"
+        android:inAnimation="@android:animator/fade_in"
+        android:outAnimation="@android:animator/fade_out" />
+</FrameLayout>

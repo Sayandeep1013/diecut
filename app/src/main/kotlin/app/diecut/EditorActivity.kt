@@ -93,6 +93,7 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.random.Random
 import androidx.compose.ui.semantics.Role as SemanticRole
 
 /**
@@ -213,7 +214,7 @@ class EditorActivity : ComponentActivity() {
     }
 }
 
-private enum class Sheet { NONE, MORE, APPS, NOTE, DATES }
+private enum class Sheet { NONE, MORE, APPS, NOTE, DATES, WIDGETS }
 
 private const val MAX_NOTE = 120
 private const val MAX_CAPTION = 40
@@ -331,22 +332,33 @@ private fun MakeItYours(
     // Adding to the home screen: asked at which resume, and what came of it.
     var askedAt by rememberSaveable { mutableIntStateOf(-1) }
     var outcome by rememberSaveable { mutableStateOf(Outcome.NONE) }
+    // A collage: the card picked on the canvas (-1: none), and whether there are photo widgets to gather from.
+    var picked by rememberSaveable { mutableIntStateOf(-1) }
+    val hasPhotoWidgets = remember { state.kind == Kind.COLLAGE && photoWidgets(ctx).isNotEmpty() }
 
     val pickContract = remember { ActivityResultContracts.PickMultipleVisualMedia(Widget.MAX_PHOTOS) }
     val pick = rememberLauncherForActivityResult(pickContract) { uris ->
-        val room = max(0, Widget.MAX_PHOTOS - state.photos.size)
+        val collage = state.kind == Kind.COLLAGE
+        val room = max(0, if (collage) Collage.MAX_CARDS - state.cards.size else Widget.MAX_PHOTOS - state.photos.size)
         val chosen = uris.take(room)
         if (chosen.isNotEmpty()) {
             importing = true
             scope.launch {
                 val names = withContext(Dispatchers.IO) { chosen.mapNotNull { runCatching { Photos.import(ctx, it) }.getOrNull() } }
                 importing = false
-                if (names.isNotEmpty()) state = state.copy(photos = state.photos + names)
+                if (names.isNotEmpty()) {
+                    state = if (collage) {
+                        state.withCards(state.cards + CollageLayout.place(state.cards, names, Random.nextInt()))
+                    } else {
+                        state.copy(photos = state.photos + names)
+                    }
+                }
             }
         }
     }
 
     fun pickPhotos() {
+        if (state.kind == Kind.COLLAGE && state.cards.size >= Collage.MAX_CARDS) return
         if (state.photos.size >= Widget.MAX_PHOTOS) return
         runCatching { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
     }
@@ -389,6 +401,7 @@ private fun MakeItYours(
             Kind.APPS -> sheet = Sheet.APPS
             Kind.COUNTDOWN -> openDates()
             Kind.CLOCK -> sheet = Sheet.MORE
+            Kind.COLLAGE -> pickPhotos()
         }
     }
 
@@ -396,12 +409,16 @@ private fun MakeItYours(
     LaunchedEffect(Unit) {
         if (!started) {
             when (start) {
-                Start.PHOTOS -> if (state.kind == Kind.PHOTO) pickPhotos()
+                Start.PHOTOS -> if (state.kind == Kind.PHOTO || state.kind == Kind.COLLAGE) pickPhotos()
                 Start.APPS -> sheet = Sheet.APPS
                 Start.NOTE -> sheet = Sheet.NOTE
                 Start.DATES -> openDates()
                 Start.NONE -> if (fresh) {
                     if (state.kind == Kind.PHOTO && state.photos.isEmpty()) pickPhotos()
+                    // A new collage: gather the photo widgets already placed, or choose photos.
+                    if (state.kind == Kind.COLLAGE && state.cards.isEmpty()) {
+                        if (hasPhotoWidgets) sheet = Sheet.WIDGETS else pickPhotos()
+                    }
                     if (state.kind == Kind.APPS && state.apps.isEmpty()) sheet = Sheet.APPS
                     if (state.kind == Kind.NOTE && state.note.isBlank()) sheet = Sheet.NOTE
                     if (state.kind == Kind.COUNTDOWN && runCatching { DayBook.all(ctx) }.getOrDefault(emptyList()).isEmpty()) openDates()
@@ -421,15 +438,36 @@ private fun MakeItYours(
     Column(Modifier.fillMaxSize().background(Ui.bg).systemBarsPadding()) {
         TopBar(state.kind.title, onBack = { back() })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            Preview(state, w, h, resumes, hint(state, importing)) { tapPreview() }
-            Spacer(Modifier.height(16.dp))
-            WhatsOnIt(
-                state = state, resumes = resumes, importing = importing,
-                onState = { state = it },
-                onAddPhotos = { pickPhotos() },
-                onSheet = { sheet = it },
-            )
-            LookRow(state, w, h, resumes) { state = state.copy(shape = it) }
+            if (state.kind == Kind.COLLAGE) {
+                CollageCanvas(
+                    state, w, h, picked,
+                    onSelect = { picked = it },
+                    onCards = { state = state.withCards(it) },
+                    onAdd = { pickPhotos() },
+                )
+                Spacer(Modifier.height(16.dp))
+                CollageParts(
+                    state = state, selected = picked, importing = importing, hasWidgets = hasPhotoWidgets,
+                    onSelect = { picked = it },
+                    onState = { state = it },
+                    onAddPhotos = { pickPhotos() },
+                    onFromWidgets = { sheet = Sheet.WIDGETS },
+                    onShuffle = {
+                        picked = -1
+                        state = state.withCards(CollageLayout.scatter(state.cards, w, h, Random.nextInt()))
+                    },
+                )
+            } else {
+                Preview(state, w, h, resumes, hint(state, importing)) { tapPreview() }
+                Spacer(Modifier.height(16.dp))
+                WhatsOnIt(
+                    state = state, resumes = resumes, importing = importing,
+                    onState = { state = it },
+                    onAddPhotos = { pickPhotos() },
+                    onSheet = { sheet = it },
+                )
+            }
+            if (state.kind.looks.size > 1) LookRow(state, w, h, resumes) { state = state.copy(shape = it) }
             ColourRow(state.palette) { state = state.copy(palette = it) }
             Spacer(Modifier.height(8.dp))
         }
@@ -446,6 +484,18 @@ private fun MakeItYours(
         Sheet.APPS -> AppsSheet(state.apps, onApps = { state = state.copy(apps = it) }, onDismiss = { sheet = Sheet.NONE })
         Sheet.NOTE -> NoteSheet(state.note, onNote = { state = state.copy(note = it) }, onDismiss = { sheet = Sheet.NONE })
         Sheet.DATES -> DatesSheet(state, resumes, onState = { state = it }, onDismiss = { sheet = Sheet.NONE })
+        Sheet.WIDGETS -> FromWidgetsSheet(
+            room = Collage.MAX_CARDS - state.cards.size,
+            onPick = { ws ->
+                val photos = ws.mapNotNull { it.currentPhoto() }
+                val placed = CollageLayout.place(state.cards, photos, Random.nextInt()).mapIndexed { i, c ->
+                    c.copy(shape = ws.getOrNull(i)?.shape?.takeIf { it in Collage.SHAPES } ?: Shape.STAMP)
+                }
+                state = state.withCards(state.cards + placed)
+            },
+            onPhotos = { pickPhotos() },
+            onDismiss = { sheet = Sheet.NONE },
+        )
     }
 
     if (askDiscard) {
@@ -507,7 +557,8 @@ private fun Added(state: Widget, w: Float, h: Float, version: Int, onGoHome: () 
         Text("It's on your home screen", fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.6).sp, color = Ui.fg)
         Spacer(Modifier.height(6.dp))
         Text(
-            "To change it later, touch and hold it and choose Edit, or tap it here under \u201cOn your home screen\u201d.",
+            "To change it later, touch and hold it and choose Edit, or tap it here under \u201cOn your home screen\u201d." +
+                if (state.kind == Kind.COLLAGE) " Gathered photo widgets into it? Remove the old ones the same way: touch and hold, then Remove." else "",
             fontSize = 14.sp, lineHeight = 20.sp, color = Ui.dim,
         )
         Spacer(Modifier.height(20.dp))
@@ -544,14 +595,15 @@ private fun hint(w: Widget, importing: Boolean): String = when {
         Kind.APPS -> if (w.apps.isEmpty()) "Tap to choose apps" else "Tap the icons to choose apps"
         Kind.COUNTDOWN -> "Tap to choose the days"
         Kind.CLOCK -> "Tap the clock for its options"
+        Kind.COLLAGE -> if (w.cards.isEmpty()) "Tap to add photos" else "Touch a photo to move it"
     }
 }
 
 /** Whether the More sheet has anything in it right now (docs/DESIGN.md, the More table). */
 private fun hasMore(w: Widget): Boolean = when (w.kind) {
-    Kind.PHOTO -> w.photos.size >= 2 || w.shape == Shape.POLAROID
+    Kind.PHOTO -> w.shape == Shape.POLAROID
     Kind.CLOCK, Kind.NOTE, Kind.APPS -> true
-    Kind.COUNTDOWN -> false
+    Kind.COUNTDOWN, Kind.COLLAGE -> false
 }
 
 /** The widget at its real size and proportions over the wallpaper's colours. Tapping it does what its prompt says. */
@@ -617,6 +669,15 @@ private fun WhatsOnIt(
                 else if (n < Widget.MAX_PHOTOS) item(key = "add") { AddTile(if (n == 0) "Add a photo" else "Add", onClick = onAddPhotos) }
             }
             Spacer(Modifier.height(18.dp))
+            // With a few photos, how they take turns is the next thing to choose.
+            if (n >= 2) {
+                SectionTitle("Change photo", note = changeNote(state.change))
+                Segmented(
+                    Change.entries, state.change, { it.label },
+                    Modifier.padding(horizontal = 16.dp).horizontalScroll(rememberScrollState()),
+                ) { onState(state.copy(change = it, lastTurn = System.currentTimeMillis())) }
+                Spacer(Modifier.height(18.dp))
+            }
         }
         Kind.APPS -> {
             val n = state.apps.size
@@ -672,8 +733,17 @@ private fun WhatsOnIt(
             }
             Spacer(Modifier.height(18.dp))
         }
-        Kind.CLOCK -> {}
+        Kind.CLOCK, Kind.COLLAGE -> {}
     }
+}
+
+/** What a way of changing photos means on the home screen. */
+private fun changeNote(c: Change): String = when (c) {
+    Change.TAP -> "Tap the widget for the next"
+    Change.SWIPE -> "Swipe up or down through a stack"
+    Change.HOUR -> "A new one every hour"
+    Change.DAY -> "A new one every day"
+    else -> "A slideshow, every ${c.label}"
 }
 
 /** One chosen photo: tap for "Show first" or "Remove". The one showing now has the ring. */
@@ -839,11 +909,6 @@ private fun MoreSheet(state: Widget, onState: (Widget) -> Unit, onDismiss: () ->
         when (state.kind) {
             Kind.PHOTO -> {
                 val polaroid = state.shape == Shape.POLAROID
-                if (state.photos.size >= 2) OptionStack("Change photo", last = !polaroid) {
-                    Segmented(Change.entries, state.change, { it.label }, Modifier.fillMaxWidth(), fill = true) {
-                        onState(state.copy(change = it, lastTurn = System.currentTimeMillis()))
-                    }
-                }
                 if (polaroid) OptionStack("Caption", last = true) {
                     OutlinedTextField(
                         value = state.caption,
@@ -881,7 +946,7 @@ private fun MoreSheet(state: Widget, onState: (Widget) -> Unit, onDismiss: () ->
                 Hairline()
                 SwitchRow("Show names", state.labels) { onState(state.copy(labels = it)) }
             }
-            Kind.COUNTDOWN -> {}
+            Kind.COUNTDOWN, Kind.COLLAGE -> {}
         }
         Spacer(Modifier.height(14.dp))
         PrimaryButton("Done", onClick = close, modifier = Modifier.fillMaxWidth())

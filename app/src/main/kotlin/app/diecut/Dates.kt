@@ -158,10 +158,28 @@ object ContactPick {
     }
 }
 
+/** The reminder on the day: whether it's on, and when (9:00 unless changed in Settings). */
+object Reminders {
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("ui", Context.MODE_PRIVATE)
+
+    fun on(ctx: Context): Boolean = prefs(ctx).getBoolean("remind", true)
+
+    fun time(ctx: Context): LocalTime = LocalTime.of(prefs(ctx).getInt("remindHour", 9).coerceIn(0, 23), prefs(ctx).getInt("remindMinute", 0).coerceIn(0, 59))
+
+    fun set(ctx: Context, on: Boolean, time: LocalTime) {
+        prefs(ctx).edit().putBoolean("remind", on).putInt("remindHour", time.hour).putInt("remindMinute", time.minute).apply()
+        DayAlarms.schedule(ctx)
+    }
+
+    /** "9:00 am" or "09:00", as the phone writes times. */
+    fun label(ctx: Context, t: LocalTime = time(ctx)): String =
+        android.text.format.DateFormat.getTimeFormat(ctx).format(java.util.Date.from(LocalDate.now().atTime(t).atZone(ZoneId.systemDefault()).toInstant()))
+}
+
 /**
  * Two inexact daily alarms (no exact-alarm permission): just after midnight
- * every dates widget moves on to the new day, and at nine any date that is
- * today, with a message saved for it, becomes a notification.
+ * every dates widget moves on to the new day, and at the reminder time (nine
+ * unless changed) any date that is today becomes a notification.
  */
 object DayAlarms {
     const val ACTION_MIDNIGHT = "app.diecut.MIDNIGHT"
@@ -177,7 +195,11 @@ object DayAlarms {
             return t.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         }
         am.setWindow(AlarmManager.RTC_WAKEUP, at(LocalTime.of(0, 0, 30)), 10 * 60_000L, pending(ctx, ACTION_MIDNIGHT))
-        am.setWindow(AlarmManager.RTC_WAKEUP, at(LocalTime.of(9, 0)), 15 * 60_000L, pending(ctx, ACTION_MORNING))
+        if (Reminders.on(ctx)) {
+            am.setWindow(AlarmManager.RTC_WAKEUP, at(Reminders.time(ctx)), 15 * 60_000L, pending(ctx, ACTION_MORNING))
+        } else {
+            am.cancel(pending(ctx, ACTION_MORNING))
+        }
     }
 
     private fun pending(ctx: Context, action: String) = PendingIntent.getBroadcast(
@@ -188,7 +210,7 @@ object DayAlarms {
     /** Today's dates as notifications, each with its message. */
     fun remind(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        if (!nm.areNotificationsEnabled()) return
+        if (!Reminders.on(ctx) || !nm.areNotificationsEnabled()) return
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Dates", NotificationManager.IMPORTANCE_DEFAULT))
         val today = Upcoming.groups(DayBook.all(ctx), LocalDate.now(), 1).firstOrNull()?.takeIf { it.daysAway == 0 } ?: return
         for (d in today.people) {
