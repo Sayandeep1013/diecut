@@ -473,9 +473,12 @@ private fun MakeItYours(
                 byHand = true
             },
             // Closed without choosing: not asked again on every return to the screen.
+            // The sheet also reports closing after Try again; by then a new ask is waiting, so leave it.
             onDismiss = {
-                outcome = Outcome.NONE
-                askedAt = -1
+                if (outcome == Outcome.NOT_ADDED) {
+                    outcome = Outcome.NONE
+                    askedAt = -1
+                }
             },
         )
     }
