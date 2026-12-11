@@ -46,10 +46,21 @@ prompts led nowhere. Free arranging may come back later as one "Arrange" mode.
 - "On your home screen": the widgets already placed, as small renders. Tap one
   to edit it. Empty: "Nothing yet. Pick something above."
 - "Birthdays and special days": opens the dates book (the countdown's source).
-- "Settings" (top right): the reminder (on or off, and its time), help (adding,
+- A gear (top right) opens Settings: the reminder (on or off, and its time), help (adding,
   changing and removing widgets, stacks and slideshows, collages, a widget that
   stopped changing, with steps per phone maker), "Report a problem" (GitHub
-  issues), "Share Diecut", privacy, the font's licence and the version.
+  issues), "Share Diecut", updates ("Tell me about new versions", "Check for
+  updates"), privacy, the font's licence and the version.
+
+**Updates** (`Updates.kt`, `UpdateUi.kt`). Diecut isn't in a store yet, so it
+asks GitHub for the latest release itself, at most every six hours, when Home
+opens. A newer one is offered in a dialog: Install, Later (three days), "Skip
+this version", "What's new". Install downloads the APK with a progress bar,
+checks it is Diecut signed with the same key and a higher version code, and
+opens Android's installer for the last tap. The first time, Android's "Install
+unknown apps" page opens, and coming back carries on. A Play build must drop
+this (and `REQUEST_INSTALL_PACKAGES`) for Play's own in-app updates, as
+TomeVoice did.
 
 Opening the app draws every widget again, which puts right any a battery saver
 left behind.

@@ -30,8 +30,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -117,6 +119,13 @@ private fun Home(tick: Int, onStarter: (Starter) -> Unit, onPlaced: (Int) -> Uni
         value = withContext(Dispatchers.Default) { runCatching { WidgetDraw.allIds(ctx) }.getOrDefault(emptyList()) }
     }
     val dateCount = remember(tick) { DayBook.all(ctx).size }
+    // A newer Diecut on GitHub, offered as the app opens (asked at most every six hours).
+    var update by remember { mutableStateOf<AppUpdate?>(null) }
+    LaunchedEffect(Unit) {
+        val found = withContext(Dispatchers.IO) { runCatching { AppUpdates.check(ctx, force = false) }.getOrNull() }
+        if (found != null && AppUpdates.shouldOffer(ctx, found)) update = found
+    }
+    update?.let { UpdateOffer(it, unasked = true, resumes = tick, onDone = { update = null }) }
     Column(
         Modifier.fillMaxSize().background(Ui.bg).systemBarsPadding().verticalScroll(rememberScrollState()),
     ) {

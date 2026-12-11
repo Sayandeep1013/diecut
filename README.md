@@ -54,6 +54,10 @@ Diecut needs Android 12 or later. Download `diecut-v….apk` from the
 or file manager to install apps when asked). Each release installs over the last one
 without losing your widgets.
 
+After that, Diecut tells you when a new version is out and updates itself: tap
+**Install**, and Android asks you to confirm (the first time, it also asks you to let
+Diecut install its updates). **Settings → Updates** checks now, or turns this off.
+
 Help with adding widgets, widgets that stop changing (battery savers), stacks and
 collages is in the app, under **Settings**.
 
@@ -61,7 +65,9 @@ collages is in the app, under **Settings**.
 
 Diecut has no account and no server. The photos you choose are copied into the app on
 your phone and never uploaded. Birthdays are read from your contacts only when you ask,
-and only names and dates are kept. Uninstalling Diecut deletes all of it.
+and only names and dates are kept. The one thing Diecut sends: every few hours it asks
+GitHub whether a newer version is out, with nothing about you in the request (Settings →
+Updates turns it off). Uninstalling Diecut deletes everything it kept.
 
 ## How it works
 

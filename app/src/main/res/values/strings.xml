@@ -258,7 +258,35 @@
     <string name="settings_privacy">Privacy</string>
     <string name="settings_privacy_1">Diecut has no account and no server. The photos you choose are copied into Diecut\'s own storage on this phone and never uploaded.</string>
     <string name="settings_privacy_2">Birthdays are read from your contacts only when you ask (one contact you pick, or an import you agree to), and only names and dates are kept.</string>
-    <string name="settings_privacy_3">Nothing is sent anywhere. Uninstalling Diecut deletes all of it.</string>
+    <string name="settings_privacy_3">The one thing Diecut sends: every few hours it asks GitHub whether a newer version is out. Nothing about you or your widgets goes with it, and you can turn it off under Updates.</string>
+    <string name="settings_privacy_4">Uninstalling Diecut deletes everything it kept.</string>
+    <string name="settings_updates">Updates</string>
+    <string name="settings_updates_switch">Tell me about new versions</string>
+    <string name="settings_updates_check">Check for updates</string>
+    <string name="settings_updates_checking">Checking…</string>
+    <string name="settings_updates_latest">You have the latest</string>
+    <string name="settings_updates_offline">Couldn\'t reach GitHub</string>
+
+    <!-- In-app updates -->
+    <string name="update_new_title">A new Diecut</string>
+    <string name="update_version_title">Diecut %1$s</string>
+    <string name="update_ready">Diecut %1$s is ready.</string>
+    <string name="update_how_mb">A %1$d MB download, then Android asks you to confirm the update. Your widgets stay as they are.</string>
+    <string name="update_how">A short download, then Android asks you to confirm the update. Your widgets stay as they are.</string>
+    <string name="update_how_page">It opens on GitHub, where you can download it. Your widgets stay as they are.</string>
+    <string name="update_whats_new">What\'s new</string>
+    <string name="update_skip">Skip this version</string>
+    <string name="update_install">Install</string>
+    <string name="update_later">Later</string>
+    <string name="update_downloading">Downloading Diecut %1$s</string>
+    <string name="update_allow_title">One more step</string>
+    <string name="update_allow_body">Android asks once whether Diecut may install its own updates. Turn on “Allow from this source”, then come back here and the update carries on.</string>
+    <string name="update_allow_open">Open settings</string>
+    <string name="update_failed_title">The update didn\'t download</string>
+    <string name="update_failed_body">Check your connection and try again, or get it from GitHub.</string>
+    <string name="update_not_ours">That download wasn\'t a Diecut update signed like this one, so it was deleted. Try again later, or get it from GitHub.</string>
+    <string name="update_try_again">Try again</string>
+    <string name="update_open_page">Open GitHub</string>
     <string name="settings_licences">Licences</string>
     <string name="settings_licence_geist">The app\'s typeface is Geist, used under the SIL Open Font License 1.1:</string>
     <string name="settings_version">Version</string>

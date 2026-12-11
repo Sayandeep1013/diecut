@@ -4,6 +4,10 @@
     <!-- Android 11+ package visibility: lets the apps widget list launchable apps. -->
     <!-- Birthdays and anniversaries from the contacts; the morning reminder; alarms that survive a restart. -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- Asks GitHub for a newer version, and downloads it (Settings > Updates turns the check off). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Opens Android's installer on a downloaded update. Leave out of a Play build: Play updates apps itself. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
@@ -113,6 +117,17 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_collage_info" />
         </receiver>
+
+        <!-- Hands a downloaded update (cache/update) to Android's installer. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_paths" />
+        </provider>
 
         <!-- The cards of a photo stack or slideshow, drawn when the launcher asks. -->
         <service
