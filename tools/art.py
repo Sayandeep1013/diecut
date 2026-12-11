@@ -37,35 +37,69 @@ def stamp_vector_path(x0, y0, w, h, r):
     return " ".join(d)
 
 
+def _circle_meet(c1, r1, c2, r2):
+    """The two points where circles (c1, r1) and (c2, r2) cross."""
+    (x1, y1), (x2, y2) = c1, c2
+    d = math.hypot(x2 - x1, y2 - y1)
+    a = (r1 * r1 - r2 * r2 + d * d) / (2 * d)
+    hh = math.sqrt(max(0.0, r1 * r1 - a * a))
+    mx, my = x1 + a * (x2 - x1) / d, y1 + a * (y2 - y1) / d
+    return [(mx + hh * (y2 - y1) / d, my - hh * (x2 - x1) / d), (mx - hh * (y2 - y1) / d, my + hh * (x2 - x1) / d)]
+
+
+def brand_mark_path(x0, y0, s):
+    """The mark beside "Diecut" on the app's Home (MainActivity.Brand): a rounded square with
+    three half-round bites in its top edge, at 0.2, 0.5 and 0.8 of the width. The outer bites
+    cut into the corner curves, so the path turns where each bite meets its corner."""
+    R = s * 5 / 18  # corner radius, as 5 dp on 18 dp
+    b = s * 1.6 / 18  # bite radius, as 1.6 dp on 18 dp
+    f = lambda v: f"{v:.3f}"
+    A = lambda r, sweep, x, y: f"A{f(r)},{f(r)} 0 0 {sweep} {f(x)},{f(y)}"
+    cl, cr = (x0 + R, y0 + R), (x0 + s - R, y0 + R)
+    bl, bm, br = x0 + s * 0.2, x0 + s * 0.5, x0 + s * 0.8
+    # Where the left bite meets the top-left corner (the point up and to the left), and the mirror.
+    pl = min(_circle_meet(cl, R, (bl, y0), b), key=lambda p: p[0] + p[1])
+    pr = (2 * x0 + s - pl[0], pl[1])
+    d = [
+        f"M{f(x0)},{f(y0 + s - R)}",
+        f"L{f(x0)},{f(y0 + R)}",
+        A(R, 1, *pl),  # top-left corner, up to the bite
+        A(b, 0, bl + b, y0),  # left bite
+        f"L{f(bm - b)},{f(y0)}",
+        A(b, 0, bm + b, y0),  # middle bite
+        f"L{f(br - b)},{f(y0)}",
+        A(b, 0, *pr),  # right bite, into the corner
+        A(R, 1, x0 + s, y0 + R),  # top-right corner
+        f"L{f(x0 + s)},{f(y0 + s - R)}",
+        A(R, 1, x0 + s - R, y0 + s),
+        f"L{f(x0 + R)},{f(y0 + s)}",
+        A(R, 1, x0, y0 + s - R),
+        "Z",
+    ]
+    return " ".join(d)
+
+
 def icon():
-    # 108 x 108 adaptive icon; the stamp sits inside the 66 dp safe zone.
-    w, h, r = 46, 56, 2.4
-    x0, y0 = (108 - w) / 2, (108 - h) / 2
-    outline = stamp_vector_path(x0, y0, w, h, r)
-    m = 6.0
-    wx0, wy0, wx1, wy1 = x0 + m, y0 + m, x0 + w - m, y0 + h - m
-    window = f"M{wx0},{wy0} H{wx1} V{wy1} H{wx0} Z"
-    # A sun and a hill in the window, cut out of it.
-    sun = f"M{wx1 - 8.5},{wy0 + 9} a3.5,3.5 0 1,0 7,0 a3.5,3.5 0 1,0 -7,0 Z"
-    hill = f"M{wx0},{wy1} L{wx0},{wy1 - 12} Q{wx0 + 10},{wy1 - 22} {wx0 + 20},{wy1 - 13} Q{wx0 + 26},{wy1 - 8} {wx1},{wy1 - 14} L{wx1},{wy1} Z"
+    # 108 x 108 adaptive icon: the app's own mark, white on black, inside the 66 dp safe zone
+    # (its farthest point, on a corner curve, is about 0.59 of its side from the middle).
+    s = 50
+    x0 = y0 = (108 - s) / 2
+    mark = brand_mark_path(x0, y0, s)
     fg = f"""<?xml version="1.0" encoding="utf-8"?>
-<!-- Drawn by tools/art.py: a postage stamp, perforated, with a sun over a hill. -->
+<!-- Drawn by tools/art.py: the mark beside "Diecut" on the app's Home, white on black. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path android:fillColor="#FFFDF8" android:pathData="{outline}" />
-    <path android:fillColor="#C8402F" android:pathData="{window}" />
-    <path android:fillColor="#FFFDF8" android:pathData="{sun}" />
-    <path android:fillColor="#F3E9D2" android:pathData="{hill}" />
+    <path android:fillColor="#FAFAFA" android:pathData="{mark}" />
 </vector>
 """
     (RES / "drawable/ic_launcher_foreground.xml").write_text(fg, encoding="utf-8")
-    mono = fg.replace('"#C8402F"', '"#00000000"').replace('"#F3E9D2"', '"#FFFFFFFF"').replace('"#FFFDF8"', '"#FFFFFFFF"')
+    mono = fg.replace('"#FAFAFA"', '"#FFFFFFFF"')
     (RES / "drawable/ic_launcher_monochrome.xml").write_text(mono, encoding="utf-8")
     (RES / "values/ic_launcher_colors.xml").write_text(
-        '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#2B3A55</color>\n</resources>\n',
+        '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#000000</color>\n</resources>\n',
         encoding="utf-8",
     )
     adaptive = """<?xml version="1.0" encoding="utf-8"?>

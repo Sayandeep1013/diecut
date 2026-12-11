@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -123,7 +124,8 @@ private fun Home(tick: Int, onStarter: (Starter) -> Unit, onPlaced: (Int) -> Uni
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Brand()
                 Spacer(Modifier.weight(1f))
-                TextLink(stringResource(R.string.common_settings), onClick = onSettings, color = Ui.dim)
+                // Its visible square lines up with the text's right edge; the touch target spills past it.
+                SettingsButton(onSettings, Modifier.offset(x = 6.dp))
             }
             Spacer(Modifier.height(14.dp))
             Text(
