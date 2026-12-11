@@ -81,6 +81,22 @@ object CollageLayout {
     }
 
     /** How big cards are when there are [n] of them: fewer, bigger. */
+    /**
+     * [card] moved just enough that all of it, tilt included, lies on the [wDp] x [hDp] widget,
+     * so nothing is cut off at the edge. A card bigger than the widget is centred.
+     */
+    fun keepIn(card: Card, wDp: Float, hDp: Float): Card {
+        val (cw, ch) = dims(card, wDp, hDp)
+        val a = Math.toRadians(card.angle.toDouble())
+        val halfW = (cw * abs(cos(a)) + ch * abs(sin(a))).toFloat() / 2 / wDp
+        val halfH = (cw * abs(sin(a)) + ch * abs(cos(a))).toFloat() / 2 / hDp
+        val x = if (halfW >= 0.5f) 0.5f else card.x.coerceIn(halfW, 1 - halfW)
+        val y = if (halfH >= 0.5f) 0.5f else card.y.coerceIn(halfH, 1 - halfH)
+        return card.copy(x = x, y = y)
+    }
+
+    fun keepIn(cards: List<Card>, wDp: Float, hDp: Float): List<Card> = cards.map { keepIn(it, wDp, hDp) }
+
     fun sizeFor(n: Int): Float = when {
         n <= 1 -> 0.8f
         n == 2 -> 0.72f
@@ -100,14 +116,17 @@ object CollageLayout {
         val size = sizeFor(n)
         return cards.mapIndexed { i, c ->
             val (cw, _) = dims(c.copy(size = size), wDp, hDp)
-            // Centres spaced along the width, kept so no card hangs far off an edge.
-            val margin = min(0.5f, cw / 2 / wDp * 0.8f)
+            // Centres spaced along the width; keepIn then pulls each end card fully onto the widget.
+            val margin = min(0.5f, cw / 2 / wDp)
             val x = if (n == 1) 0.5f else margin + (1 - 2 * margin) * i / (n - 1)
-            c.copy(
-                x = (x + (r.nextFloat() - 0.5f) * 0.06f).coerceIn(0.05f, 0.95f),
-                y = (0.5f + (r.nextFloat() - 0.5f) * 0.18f).coerceIn(0.3f, 0.7f),
-                size = size * (0.94f + r.nextFloat() * 0.12f),
-                angle = (r.nextFloat() - 0.5f) * 22f,
+            keepIn(
+                c.copy(
+                    x = x + (r.nextFloat() - 0.5f) * 0.06f,
+                    y = 0.5f + (r.nextFloat() - 0.5f) * 0.18f,
+                    size = size * (0.94f + r.nextFloat() * 0.12f),
+                    angle = (r.nextFloat() - 0.5f) * 22f,
+                ),
+                wDp, hDp,
             )
         }
     }

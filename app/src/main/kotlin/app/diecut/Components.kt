@@ -395,7 +395,7 @@ fun WidgetPicture(w: Widget?, wDp: Float, hDp: Float, scale: Float, modifier: Mo
 
 /** "A photo, stamp, paper": what a widget is, for TalkBack. */
 fun describe(ctx: Context, w: Widget): String =
-    if (w.kind == Kind.COLLAGE) ctx.getString(R.string.common_describe_collage, w.cards.size, Palettes.resolve(ctx, w.palette).label.lowercase())
+    if (w.kind == Kind.COLLAGE) ctx.resources.getQuantityString(R.plurals.common_describe_collage, w.cards.size, w.cards.size, Palettes.resolve(ctx, w.palette).label.lowercase())
     else "${w.kind.label}, ${w.shape.label.lowercase()}, ${Palettes.resolve(ctx, w.palette).label.lowercase()}"
 
 /** The kind's one-word name: "Photo", "Clock". */

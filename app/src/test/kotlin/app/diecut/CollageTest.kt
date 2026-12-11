@@ -48,6 +48,29 @@ class CollageTest {
     }
 
     @Test
+    fun noCardIsCutOffAtTheEdge() {
+        // A real 4x2 widget, wider than tall, and every look a card can have.
+        val ww = 320f
+        val wh = 150f
+        val shapes = listOf(Shape.STAMP, Shape.POLAROID, Shape.FRAME)
+        for (n in 1..6) for (seed in 0 until 30) {
+            val cards = List(n) { Card("p$it", shapes[(it + seed) % 3]) }
+            for (c in CollageLayout.scatter(cards, ww, wh, seed)) {
+                val (cw, ch) = CollageLayout.dims(c, ww, wh)
+                val a = Math.toRadians(c.angle.toDouble())
+                val halfW = (cw * Math.abs(Math.cos(a)) + ch * Math.abs(Math.sin(a))) / 2
+                val halfH = (cw * Math.abs(Math.sin(a)) + ch * Math.abs(Math.cos(a))) / 2
+                val tol = 0.01
+                if (halfW * 2 <= ww) assertTrue("n=$n seed=$seed x", c.x * ww - halfW >= -tol && c.x * ww + halfW <= ww + tol)
+                if (halfH * 2 <= wh) assertTrue("n=$n seed=$seed y", c.y * wh - halfH >= -tol && c.y * wh + halfH <= wh + tol)
+            }
+        }
+        // A card dragged off the side comes back on.
+        val off = CollageLayout.keepIn(Card("a", x = 0.98f, y = 0.5f, size = 0.5f, angle = 10f), ww, wh)
+        assertTrue(off.x < 0.98f)
+    }
+
+    @Test
     fun newCardsTakeTurnsBetweenStampAndPolaroid() {
         val placed = CollageLayout.place(listOf(Card("a")), listOf("b", "c"), 1)
         assertEquals(listOf(Shape.POLAROID, Shape.STAMP), placed.map { it.shape })

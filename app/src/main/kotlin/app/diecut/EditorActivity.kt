@@ -352,7 +352,7 @@ private fun MakeItYours(
                 importing = false
                 if (names.isNotEmpty()) {
                     state = if (collage) {
-                        state.withCards(state.cards + CollageLayout.place(state.cards, names, Random.nextInt()))
+                        state.withCards(state.cards + CollageLayout.keepIn(CollageLayout.place(state.cards, names, Random.nextInt()), w, h))
                     } else {
                         state.copy(photos = state.photos + names)
                     }
@@ -495,7 +495,7 @@ private fun MakeItYours(
                 val placed = CollageLayout.place(state.cards, photos, Random.nextInt()).mapIndexed { i, c ->
                     c.copy(shape = ws.getOrNull(i)?.shape?.takeIf { it in Collage.SHAPES } ?: Shape.STAMP)
                 }
-                state = state.withCards(state.cards + placed)
+                state = state.withCards(state.cards + CollageLayout.keepIn(placed, w, h))
             },
             onPhotos = { pickPhotos() },
             onDismiss = { sheet = Sheet.NONE },

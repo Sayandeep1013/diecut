@@ -188,7 +188,7 @@ private fun PlacedItem(id: Int, tick: Int, onPlaced: (Int) -> Unit) {
     }
     val shape = RoundedCornerShape(14.dp)
     val p = placed
-    val name = p?.let { if (it.widget.kind == Kind.COLLAGE) stringResource(R.string.home_placed_collage, it.widget.cards.size) else "${it.widget.kind.noun} · ${it.widget.shape.label}" } ?: ""
+    val name = p?.let { if (it.widget.kind == Kind.COLLAGE) pluralStringResource(R.plurals.home_placed_collage, it.widget.cards.size, it.widget.cards.size) else "${it.widget.kind.noun} · ${it.widget.shape.label}" } ?: ""
     Column(
         Modifier.width(108.dp).clip(shape).background(Ui.card).border(1.dp, Ui.line, shape)
             .clickable(role = SemanticRole.Button, onClickLabel = stringResource(R.string.home_change_it)) { onPlaced(id) }

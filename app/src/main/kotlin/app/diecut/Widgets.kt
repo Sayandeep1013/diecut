@@ -307,7 +307,7 @@ object WidgetDraw {
                 if (w.change == Change.HOUR) ctx.getString(R.string.widget_talkback_every_hour) else ctx.getString(R.string.widget_talkback_every_day),
             )
         }
-        Kind.COLLAGE -> if (w.cards.isEmpty()) ctx.getString(R.string.widget_talkback_collage_empty) else ctx.getString(R.string.widget_talkback_collage, w.cards.size)
+        Kind.COLLAGE -> if (w.cards.isEmpty()) ctx.getString(R.string.widget_talkback_collage_empty) else ctx.resources.getQuantityString(R.plurals.widget_talkback_collage, w.cards.size, w.cards.size)
         Kind.CLOCK -> ctx.getString(R.string.widget_talkback_clock)
         Kind.COUNTDOWN -> {
             val g = Upcoming.groups(DayBook.forWidget(ctx, w), LocalDate.now(), 1).firstOrNull()

@@ -50,7 +50,10 @@
     <string name="common_tap_to_add_photos">Tap to add photos</string>
     <string name="common_touch_photo_to_move">Touch a photo to move it</string>
     <string name="common_make_one">Make one</string>
-    <string name="common_describe_collage">A collage of %1$d photos, %2$s</string>
+    <plurals name="common_describe_collage">
+        <item quantity="one">A collage of %1$d photo, %2$s</item>
+        <item quantity="other">A collage of %1$d photos, %2$s</item>
+    </plurals>
     <plurals name="common_dates">
         <item quantity="one">%1$d date</item>
         <item quantity="other">%1$d dates</item>
@@ -66,7 +69,10 @@
         <item quantity="other">%1$d widgets</item>
     </plurals>
     <string name="home_nothing_yet">Nothing yet. Pick something above.</string>
-    <string name="home_placed_collage">Collage · %1$d photos</string>
+    <plurals name="home_placed_collage">
+        <item quantity="one">Collage · %1$d photo</item>
+        <item quantity="other">Collage · %1$d photos</item>
+    </plurals>
     <string name="home_change_it">Change it</string>
     <string name="home_placed_description">%1$s. On your home screen.</string>
     <string name="home_placed_unknown">A widget on your home screen</string>
@@ -276,7 +282,10 @@
     <string name="widget_talkback_every_hour">every hour</string>
     <string name="widget_talkback_every_day">every day</string>
     <string name="widget_talkback_collage_empty">Collage, no photos yet. Opens Diecut to add them</string>
-    <string name="widget_talkback_collage">Collage of %1$d photos. Opens Diecut to arrange them</string>
+    <plurals name="widget_talkback_collage">
+        <item quantity="one">Collage of %1$d photo. Opens Diecut to arrange it</item>
+        <item quantity="other">Collage of %1$d photos. Opens Diecut to arrange them</item>
+    </plurals>
     <string name="widget_talkback_clock">Clock. Opens your alarms</string>
     <string name="widget_talkback_countdown_empty">Countdown, no birthdays yet. Opens Diecut to add one</string>
     <string name="widget_talkback_countdown_today">Today is %1$s. Opens the celebration</string>

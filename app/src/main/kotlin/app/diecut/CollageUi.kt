@@ -183,7 +183,7 @@ internal fun CollageCanvas(
                                 event.changes.forEach { if (it.positionChanged()) it.consume() }
                             }
                         } while (event.changes.any { it.pressed })
-                        commit(cards.toList())
+                        commit(CollageLayout.keepIn(cards.toList(), w, h))
                     }
                 },
         ) {
