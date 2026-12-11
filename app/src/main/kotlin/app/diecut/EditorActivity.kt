@@ -1,6 +1,7 @@
 package app.diecut
 
 import android.appwidget.AppWidgetManager
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -9,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -73,6 +75,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
@@ -148,7 +152,7 @@ class EditorActivity : ComponentActivity() {
                         val initial = remember { Store.widget(this, id) }
                         MakeItYours(
                             initial = initial, size = size, start = start, fresh = false, isNew = false,
-                            primary = "Save", resumes = resumes,
+                            primary = stringResource(R.string.common_save), resumes = resumes,
                             onPrimary = { w -> save(id, w, clearDraft = false); true },
                             onExit = { leave(emptySet()) },
                             onGoHome = {},
@@ -156,7 +160,7 @@ class EditorActivity : ComponentActivity() {
                     }
                     else -> MakeItYours(
                         initial = remember { (starter ?: Starter.PHOTO_STAMP).template }, size = size, start = start, fresh = true, isNew = true,
-                        primary = "Add to home screen", resumes = resumes,
+                        primary = stringResource(R.string.editor_add_to_home), resumes = resumes,
                         onPrimary = { w -> addToHome(w, cls) },
                         onExit = { leave(emptySet()) },
                         pinned = pinned,
@@ -234,7 +238,7 @@ private fun SetUp(kind: Kind?, size: Pair<Float, Float>, resumes: Int, onDone: (
         key(c.kind, fromDraft) {
             MakeItYours(
                 initial = c, size = size, start = Start.NONE, fresh = !fromDraft, isNew = false,
-                primary = "Done", resumes = resumes,
+                primary = stringResource(R.string.common_done), resumes = resumes,
                 onPrimary = { w -> onDone(w, fromDraft); true },
                 onExit = { chosen = null },
                 onGoHome = {},
@@ -246,10 +250,10 @@ private fun SetUp(kind: Kind?, size: Pair<Float, Float>, resumes: Int, onDone: (
     val draft = remember { runCatching { Store.draft(ctx) }.getOrNull()?.takeIf { kind == null || it.kind == kind } }
     BackHandler(onBack = onExit)
     Column(Modifier.fillMaxSize().background(Ui.bg).systemBarsPadding()) {
-        TopBar("New widget", onBack = onExit)
+        TopBar(stringResource(R.string.editor_new_widget), onBack = onExit)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             if (draft != null) {
-                SectionTitle("The one you were making", Modifier.padding(top = 14.dp))
+                SectionTitle(stringResource(R.string.editor_draft_title), Modifier.padding(top = 14.dp))
                 DraftTile(draft) {
                     chosen = draft
                     fromDraft = true
@@ -257,12 +261,12 @@ private fun SetUp(kind: Kind?, size: Pair<Float, Float>, resumes: Int, onDone: (
             }
             Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 18.dp)) {
                 Text(
-                    "Pick a design",
+                    stringResource(R.string.editor_pick_design),
                     fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.9).sp, color = Ui.fg,
                     modifier = Modifier.padding(top = 14.dp),
                 )
                 Spacer(Modifier.height(6.dp))
-                Text("Pick one. You can change its shape and colour next.", fontSize = 14.sp, lineHeight = 21.sp, color = Ui.dim)
+                Text(stringResource(R.string.editor_pick_design_sub), fontSize = 14.sp, lineHeight = 21.sp, color = Ui.dim)
             }
             StarterGrid(if (kind == null) Starter.entries else Starter.of(kind)) { s ->
                 chosen = s.template
@@ -289,7 +293,7 @@ private fun DraftTile(draft: Widget, onClick: () -> Unit) {
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(draft.kind.title, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, color = Ui.fg)
-            Text("Use it here", fontSize = 12.5.sp, color = Ui.faint)
+            Text(stringResource(R.string.editor_use_it_here), fontSize = 12.5.sp, color = Ui.faint)
         }
     }
 }
@@ -458,7 +462,7 @@ private fun MakeItYours(
                     },
                 )
             } else {
-                Preview(state, w, h, resumes, hint(state, importing)) { tapPreview() }
+                Preview(state, w, h, resumes, stringResource(hint(state, importing))) { tapPreview() }
                 Spacer(Modifier.height(16.dp))
                 WhatsOnIt(
                     state = state, resumes = resumes, importing = importing,
@@ -473,7 +477,7 @@ private fun MakeItYours(
         }
         Hairline()
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (hasMore(state)) OutlineButton("More", onClick = { sheet = Sheet.MORE })
+            if (hasMore(state)) OutlineButton(stringResource(R.string.common_more), onClick = { sheet = Sheet.MORE })
             PrimaryButton(primary, onClick = { add() }, modifier = Modifier.weight(1f), enabled = !importing)
         }
     }
@@ -501,15 +505,15 @@ private fun MakeItYours(
     if (askDiscard) {
         AlertDialog(
             onDismissRequest = { askDiscard = false },
-            title = { Text("Discard changes?") },
-            text = { Text(if (isNew) "This widget won't be added to your home screen." else "Your widget stays as it was.", color = Ui.dim) },
+            title = { Text(stringResource(R.string.editor_discard_title)) },
+            text = { Text(if (isNew) stringResource(R.string.editor_discard_new) else stringResource(R.string.editor_discard_placed), color = Ui.dim) },
             confirmButton = {
-                TextLink("Discard", onClick = {
+                TextLink(stringResource(R.string.editor_discard), onClick = {
                     askDiscard = false
                     onExit()
                 })
             },
-            dismissButton = { TextLink("Keep editing", onClick = { askDiscard = false }, color = Ui.dim) },
+            dismissButton = { TextLink(stringResource(R.string.editor_keep_editing), onClick = { askDiscard = false }, color = Ui.dim) },
             containerColor = Ui.muted,
         )
     }
@@ -554,17 +558,17 @@ private fun Added(state: Widget, w: Float, h: Float, version: Int, onGoHome: () 
             }
         }
         Spacer(Modifier.height(20.dp))
-        Text("It's on your home screen", fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.6).sp, color = Ui.fg)
+        Text(stringResource(R.string.editor_added_title), fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.6).sp, color = Ui.fg)
         Spacer(Modifier.height(6.dp))
         Text(
-            "To change it later, touch and hold it and choose Edit, or tap it here under \u201cOn your home screen\u201d." +
-                if (state.kind == Kind.COLLAGE) " Gathered photo widgets into it? Remove the old ones the same way: touch and hold, then Remove." else "",
+            stringResource(R.string.editor_added_body) +
+                if (state.kind == Kind.COLLAGE) " " + stringResource(R.string.editor_added_collage) else "",
             fontSize = 14.sp, lineHeight = 20.sp, color = Ui.dim,
         )
         Spacer(Modifier.height(20.dp))
-        PrimaryButton("Go to my home screen", onClick = onGoHome, modifier = Modifier.fillMaxWidth())
+        PrimaryButton(stringResource(R.string.editor_go_home), onClick = onGoHome, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(8.dp))
-        OutlineButton("Make another", onClick = onMakeAnother, modifier = Modifier.fillMaxWidth())
+        OutlineButton(stringResource(R.string.editor_make_another), onClick = onMakeAnother, modifier = Modifier.fillMaxWidth())
     }
 }
 
@@ -572,14 +576,14 @@ private fun Added(state: Widget, w: Float, h: Float, version: Int, onGoHome: () 
 @Composable
 private fun NotAdded(onTryAgain: () -> Unit, onByHand: () -> Unit, onDismiss: () -> Unit) {
     DiecutSheet(onDismiss) { close ->
-        SheetTitle("Not added yet", sub = "Your design is kept here. Try again, or place it yourself from the widget list.")
+        SheetTitle(stringResource(R.string.editor_not_added_title), sub = stringResource(R.string.editor_not_added_sub))
         Spacer(Modifier.height(10.dp))
-        PrimaryButton("Try again", onClick = {
+        PrimaryButton(stringResource(R.string.editor_try_again), onClick = {
             close()
             onTryAgain()
         }, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(8.dp))
-        OutlineButton("Place it myself", onClick = {
+        OutlineButton(stringResource(R.string.editor_place_myself), onClick = {
             close()
             onByHand()
         }, modifier = Modifier.fillMaxWidth())
@@ -587,15 +591,16 @@ private fun NotAdded(onTryAgain: () -> Unit, onByHand: () -> Unit, onDismiss: ()
 }
 
 /** What tapping the preview does, said under it. */
-private fun hint(w: Widget, importing: Boolean): String = when {
-    importing -> "Adding photos…"
+@StringRes
+private fun hint(w: Widget, importing: Boolean): Int = when {
+    importing -> R.string.editor_hint_adding
     else -> when (w.kind) {
-        Kind.PHOTO -> if (w.photos.isEmpty()) "Tap to add a photo" else "Tap the photo to add more"
-        Kind.NOTE -> if (w.note.isBlank()) "Tap to write a note" else "Tap the words to edit them"
-        Kind.APPS -> if (w.apps.isEmpty()) "Tap to choose apps" else "Tap the icons to choose apps"
-        Kind.COUNTDOWN -> "Tap to choose the days"
-        Kind.CLOCK -> "Tap the clock for its options"
-        Kind.COLLAGE -> if (w.cards.isEmpty()) "Tap to add photos" else "Touch a photo to move it"
+        Kind.PHOTO -> if (w.photos.isEmpty()) R.string.editor_hint_add_photo else R.string.editor_hint_add_more
+        Kind.NOTE -> if (w.note.isBlank()) R.string.editor_hint_write_note else R.string.editor_hint_edit_words
+        Kind.APPS -> if (w.apps.isEmpty()) R.string.editor_hint_choose_apps else R.string.editor_hint_icons
+        Kind.COUNTDOWN -> R.string.editor_hint_days
+        Kind.CLOCK -> R.string.editor_hint_clock
+        Kind.COLLAGE -> if (w.cards.isEmpty()) R.string.common_tap_to_add_photos else R.string.common_touch_photo_to_move
     }
 }
 
@@ -652,7 +657,7 @@ private fun WhatsOnIt(
     when (state.kind) {
         Kind.PHOTO -> {
             val n = state.photos.size
-            SectionTitle("Photos", note = if (n > 0) "$n of ${Widget.MAX_PHOTOS}" else null)
+            SectionTitle(stringResource(R.string.common_photos), note = if (n > 0) stringResource(R.string.common_n_of_m, n, Widget.MAX_PHOTOS) else null)
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 itemsIndexed(state.photos, key = { _, name -> name }) { i, name ->
                     PhotoThumb(
@@ -665,13 +670,13 @@ private fun WhatsOnIt(
                         },
                     )
                 }
-                if (importing) item(key = "adding") { AddTile("Adding…", onClick = {}) }
-                else if (n < Widget.MAX_PHOTOS) item(key = "add") { AddTile(if (n == 0) "Add a photo" else "Add", onClick = onAddPhotos) }
+                if (importing) item(key = "adding") { AddTile(stringResource(R.string.common_adding), onClick = {}) }
+                else if (n < Widget.MAX_PHOTOS) item(key = "add") { AddTile(if (n == 0) stringResource(R.string.common_add_a_photo) else stringResource(R.string.common_add), onClick = onAddPhotos) }
             }
             Spacer(Modifier.height(18.dp))
             // With a few photos, how they take turns is the next thing to choose.
             if (n >= 2) {
-                SectionTitle("Change photo", note = changeNote(state.change))
+                SectionTitle(stringResource(R.string.editor_change_photo), note = changeNote(ctx, state.change))
                 Segmented(
                     Change.entries, state.change, { it.label },
                     Modifier.padding(horizontal = 16.dp).horizontalScroll(rememberScrollState()),
@@ -681,30 +686,30 @@ private fun WhatsOnIt(
         }
         Kind.APPS -> {
             val n = state.apps.size
-            SectionTitle("Apps", note = "$n of ${Widget.MAX_APPS}")
+            SectionTitle(stringResource(R.string.editor_apps), note = stringResource(R.string.common_n_of_m, n, Widget.MAX_APPS))
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (n == 0) {
-                    OutlineButton("Add apps", onClick = { onSheet(Sheet.APPS) }, modifier = Modifier.fillMaxWidth())
+                    OutlineButton(stringResource(R.string.common_add_apps), onClick = { onSheet(Sheet.APPS) }, modifier = Modifier.fillMaxWidth())
                 } else {
                     Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (a in state.apps) AppIcon(a, 32.dp)
                     }
                     Spacer(Modifier.width(8.dp))
-                    OutlineButton("Edit", onClick = { onSheet(Sheet.APPS) })
+                    OutlineButton(stringResource(R.string.common_edit), onClick = { onSheet(Sheet.APPS) })
                 }
             }
             Spacer(Modifier.height(18.dp))
         }
         Kind.NOTE -> {
-            SectionTitle("Words")
+            SectionTitle(stringResource(R.string.editor_words))
             val shape = RoundedCornerShape(12.dp)
             Box(
                 Modifier.padding(horizontal = 16.dp).fillMaxWidth().heightIn(min = 52.dp).clip(shape).background(Ui.card).border(1.dp, Ui.line, shape)
-                    .clickable(role = SemanticRole.Button, onClickLabel = "Edit the words") { onSheet(Sheet.NOTE) }
+                    .clickable(role = SemanticRole.Button, onClickLabel = stringResource(R.string.editor_edit_words)) { onSheet(Sheet.NOTE) }
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                if (state.note.isBlank()) Text("Write a note", fontSize = 14.sp, color = Ui.faint)
+                if (state.note.isBlank()) Text(stringResource(R.string.common_write_note), fontSize = 14.sp, color = Ui.faint)
                 else Text(state.note, fontSize = 14.sp, color = Ui.fg, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.height(18.dp))
@@ -713,11 +718,10 @@ private fun WhatsOnIt(
             val all = remember(resumes) { DayBook.all(ctx) }
             val count = if (state.allDates) all.size else state.dates.count { id -> all.any { it.id == id } }
             val what = when {
-                all.isEmpty() -> "no dates yet"
-                state.allDates -> "every date ($count)"
-                count == 0 -> "no dates chosen"
-                count == 1 -> "1 date"
-                else -> "$count dates"
+                all.isEmpty() -> stringResource(R.string.editor_no_dates_yet)
+                state.allDates -> stringResource(R.string.editor_every_date_count, count)
+                count == 0 -> stringResource(R.string.editor_no_dates_chosen)
+                else -> pluralStringResource(R.plurals.common_dates, count, count)
             }
             val shape = RoundedCornerShape(12.dp)
             Row(
@@ -725,9 +729,9 @@ private fun WhatsOnIt(
                     .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Counting down to: $what", Modifier.weight(1f), fontSize = 14.sp, color = Ui.fg)
+                Text(stringResource(R.string.editor_counting_down_to_what, what), Modifier.weight(1f), fontSize = 14.sp, color = Ui.fg)
                 // With no dates there is nothing to choose: go straight to the dates book.
-                OutlineButton(if (all.isEmpty()) "Add dates" else "Change", onClick = {
+                OutlineButton(if (all.isEmpty()) stringResource(R.string.common_add_dates) else stringResource(R.string.editor_change), onClick = {
                     if (all.isEmpty()) ctx.startActivity(Intent(ctx, DatesActivity::class.java)) else onSheet(Sheet.DATES)
                 })
             }
@@ -738,12 +742,12 @@ private fun WhatsOnIt(
 }
 
 /** What a way of changing photos means on the home screen. */
-private fun changeNote(c: Change): String = when (c) {
-    Change.TAP -> "Tap the widget for the next"
-    Change.SWIPE -> "Swipe up or down through a stack"
-    Change.HOUR -> "A new one every hour"
-    Change.DAY -> "A new one every day"
-    else -> "A slideshow, every ${c.label}"
+private fun changeNote(ctx: Context, c: Change): String = when (c) {
+    Change.TAP -> ctx.getString(R.string.editor_change_tap)
+    Change.SWIPE -> ctx.getString(R.string.editor_change_swipe)
+    Change.HOUR -> ctx.getString(R.string.editor_change_hour)
+    Change.DAY -> ctx.getString(R.string.editor_change_day)
+    else -> ctx.getString(R.string.editor_change_slideshow, c.label)
 }
 
 /** One chosen photo: tap for "Show first" or "Remove". The one showing now has the ring. */
@@ -758,17 +762,17 @@ private fun PhotoThumb(name: String, first: Boolean, shown: Boolean, onFirst: ()
     Box {
         Box(
             Modifier.size(70.dp).selectionRing(shown, radius = 10.dp)
-                .clickable(role = SemanticRole.Button, onClickLabel = "Photo options") { open = true }
-                .semantics { contentDescription = if (shown) "Photo, showing now" else "Photo" },
+                .clickable(role = SemanticRole.Button, onClickLabel = stringResource(R.string.editor_photo_options)) { open = true }
+                .semantics { contentDescription = if (shown) ctx.getString(R.string.editor_photo_showing) else ctx.getString(R.string.common_photo) },
         ) {
             pic?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            if (!first) DropdownMenuItem(text = { Text("Show first") }, onClick = {
+            if (!first) DropdownMenuItem(text = { Text(stringResource(R.string.editor_show_first)) }, onClick = {
                 open = false
                 onFirst()
             })
-            DropdownMenuItem(text = { Text("Remove") }, onClick = {
+            DropdownMenuItem(text = { Text(stringResource(R.string.common_remove)) }, onClick = {
                 open = false
                 onRemove()
             })
@@ -800,7 +804,7 @@ private val FIRST_COLOURS = listOf("paper", "cream", "kraft", "ink", "red", "nav
 /** The kind's best looks, each drawn with what the widget holds; the rest behind "More". */
 @Composable
 private fun LookRow(state: Widget, w: Float, h: Float, version: Int, onShape: (Shape) -> Unit) {
-    SectionTitle("Look", note = state.shape.label)
+    SectionTitle(stringResource(R.string.editor_look), note = state.shape.label)
     val k = 62f / max(w, h)
     val all = state.kind.looks
     var more by rememberSaveable { mutableStateOf(false) }
@@ -810,10 +814,11 @@ private fun LookRow(state: Widget, w: Float, h: Float, version: Int, onShape: (S
     LazyRow(contentPadding = PaddingValues(horizontal = 13.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         items(shown, key = { it.name }) { s ->
             val on = s == state.shape
+            val description = stringResource(R.string.editor_look_description, s.label)
             Column(
                 Modifier.width(84.dp)
                     .selectable(selected = on, role = SemanticRole.RadioButton, onClick = { onShape(s) })
-                    .semantics { contentDescription = "${s.label} look" },
+                    .semantics { contentDescription = description },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(Modifier.size(84.dp).selectionRing(on), contentAlignment = Alignment.Center) {
@@ -833,14 +838,14 @@ private fun LookRow(state: Widget, w: Float, h: Float, version: Int, onShape: (S
 @Composable
 private fun MoreTile(count: String, side: Dp, onClick: () -> Unit) {
     Column(
-        Modifier.width(side).clickable(role = SemanticRole.Button, onClickLabel = "Show more") { onClick() },
+        Modifier.width(side).clickable(role = SemanticRole.Button, onClickLabel = stringResource(R.string.editor_show_more)) { onClick() },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.size(side).selectionRing(false), contentAlignment = Alignment.Center) {
             Text(count, fontSize = 14.sp, color = Ui.dim, fontWeight = FontWeight.Medium)
         }
         Spacer(Modifier.height(4.dp))
-        Text("More", fontSize = 12.sp, color = Ui.faint, maxLines = 1)
+        Text(stringResource(R.string.common_more), fontSize = 12.sp, color = Ui.faint, maxLines = 1)
     }
 }
 
@@ -853,7 +858,7 @@ private fun ColourRow(current: String, onPalette: (String) -> Unit) {
     // The chosen colour is never hidden behind "More".
     val open = more || current !in FIRST_COLOURS
     val shown = if (open) palettes else palettes.filter { it.id in FIRST_COLOURS }
-    SectionTitle("Colour", note = palettes.firstOrNull { it.id == current }?.label)
+    SectionTitle(stringResource(R.string.editor_colour), note = palettes.firstOrNull { it.id == current }?.label)
     LazyRow(contentPadding = PaddingValues(horizontal = 10.dp)) {
         items(shown, key = { it.id }) { p ->
             val on = p.id == current
@@ -871,7 +876,7 @@ private fun ColourRow(current: String, onPalette: (String) -> Unit) {
         }
         if (!open && palettes.size > shown.size) item(key = "more") {
             Box(
-                Modifier.size(48.dp).clickable(role = SemanticRole.Button, onClickLabel = "More colours") { more = true },
+                Modifier.size(48.dp).clickable(role = SemanticRole.Button, onClickLabel = stringResource(R.string.editor_more_colours)) { more = true },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
@@ -905,30 +910,32 @@ private fun AppIcon(component: String, size: Dp) {
 @Composable
 private fun MoreSheet(state: Widget, onState: (Widget) -> Unit, onDismiss: () -> Unit) {
     DiecutSheet(onDismiss) { close ->
-        SheetTitle("More for ${state.kind.title.replaceFirstChar { it.lowercase() }}")
+        SheetTitle(stringResource(R.string.editor_more_for, state.kind.title.replaceFirstChar { it.lowercase() }))
         when (state.kind) {
             Kind.PHOTO -> {
                 val polaroid = state.shape == Shape.POLAROID
-                if (polaroid) OptionStack("Caption", last = true) {
+                if (polaroid) OptionStack(stringResource(R.string.editor_caption), last = true) {
                     OutlinedTextField(
                         value = state.caption,
                         onValueChange = { onState(state.copy(caption = it.take(MAX_CAPTION))) },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
-                        placeholder = { Text("Written under the photo", color = Ui.faint) },
+                        placeholder = { Text(stringResource(R.string.editor_caption_placeholder), color = Ui.faint) },
                         shape = RoundedCornerShape(10.dp),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     )
                 }
             }
             Kind.CLOCK -> {
-                OptionRow("Show the time with", last = state.analogue) {
-                    Segmented(listOf(true, false), state.analogue, { if (it) "Hands" else "Numbers" }) { onState(state.copy(analogue = it)) }
+                OptionRow(stringResource(R.string.editor_show_time_with), last = state.analogue) {
+                    val hands = stringResource(R.string.editor_hands)
+                    val numbers = stringResource(R.string.editor_numbers)
+                    Segmented(listOf(true, false), state.analogue, { if (it) hands else numbers }) { onState(state.copy(analogue = it)) }
                 }
                 if (!state.analogue) {
-                    SwitchRow("Show the date", state.showDate) { onState(state.copy(showDate = it)) }
+                    SwitchRow(stringResource(R.string.editor_show_date), state.showDate) { onState(state.copy(showDate = it)) }
                     Hairline()
-                    OptionStack("Font", last = true) {
+                    OptionStack(stringResource(R.string.editor_font), last = true) {
                         Segmented(
                             Font.entries, state.font, { it.label },
                             Modifier.horizontalScroll(rememberScrollState()),
@@ -936,20 +943,20 @@ private fun MoreSheet(state: Widget, onState: (Widget) -> Unit, onDismiss: () ->
                     }
                 }
             }
-            Kind.NOTE -> OptionStack("Font", last = true) {
+            Kind.NOTE -> OptionStack(stringResource(R.string.editor_font), last = true) {
                 Segmented(listOf(Font.SANS, Font.SERIF, Font.TYPEWRITER, Font.BOLD), state.font, { it.label }, Modifier.fillMaxWidth(), fill = true) {
                     onState(state.copy(font = it))
                 }
             }
             Kind.APPS -> {
-                SwitchRow("One-colour icons", state.mono) { onState(state.copy(mono = it)) }
+                SwitchRow(stringResource(R.string.editor_mono_icons), state.mono) { onState(state.copy(mono = it)) }
                 Hairline()
-                SwitchRow("Show names", state.labels) { onState(state.copy(labels = it)) }
+                SwitchRow(stringResource(R.string.editor_show_names), state.labels) { onState(state.copy(labels = it)) }
             }
             Kind.COUNTDOWN, Kind.COLLAGE -> {}
         }
         Spacer(Modifier.height(14.dp))
-        PrimaryButton("Done", onClick = close, modifier = Modifier.fillMaxWidth())
+        PrimaryButton(stringResource(R.string.common_done), onClick = close, modifier = Modifier.fillMaxWidth())
     }
 }
 
@@ -965,22 +972,22 @@ private fun AppsSheet(chosen: List<String>, onApps: (List<String>) -> Unit, onDi
     DiecutSheet(onDismiss) { close ->
         Column(Modifier.fillMaxHeight(0.92f)) {
             SheetTitle(
-                "Choose apps",
-                sub = if (full) "${chosen.size} of ${Widget.MAX_APPS} chosen. Remove one to add another."
-                else "${chosen.size} of ${Widget.MAX_APPS} chosen. They show in the order you pick them.",
+                stringResource(R.string.editor_choose_apps),
+                sub = if (full) stringResource(R.string.editor_apps_full, chosen.size, Widget.MAX_APPS)
+                else stringResource(R.string.editor_apps_order, chosen.size, Widget.MAX_APPS),
             )
             OutlinedTextField(
                 value = query, onValueChange = { query = it },
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                 singleLine = true,
-                placeholder = { Text("Search apps", color = Ui.faint) },
+                placeholder = { Text(stringResource(R.string.editor_search_apps), color = Ui.faint) },
                 shape = RoundedCornerShape(10.dp),
             )
             Spacer(Modifier.height(8.dp))
             val list = all
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (list == null) {
-                    Text("Finding your apps…", Modifier.padding(vertical = 16.dp), color = Ui.faint, fontSize = 14.sp)
+                    Text(stringResource(R.string.editor_finding_apps), Modifier.padding(vertical = 16.dp), color = Ui.faint, fontSize = 14.sp)
                 } else {
                     val shown = list.filter { query.isBlank() || it.label.contains(query.trim(), ignoreCase = true) }
                     LazyColumn(Modifier.fillMaxSize()) {
@@ -1008,7 +1015,7 @@ private fun AppsSheet(chosen: List<String>, onApps: (List<String>) -> Unit, onDi
                 }
             }
             Spacer(Modifier.height(10.dp))
-            PrimaryButton("Done", onClick = close, modifier = Modifier.fillMaxWidth())
+            PrimaryButton(stringResource(R.string.common_done), onClick = close, modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -1017,7 +1024,7 @@ private fun AppsSheet(chosen: List<String>, onApps: (List<String>) -> Unit, onDi
 @Composable
 private fun NoteSheet(note: String, onNote: (String) -> Unit, onDismiss: () -> Unit) {
     DiecutSheet(onDismiss) { close ->
-        SheetTitle("Your note", sub = "A few words, up to $MAX_NOTE letters.")
+        SheetTitle(stringResource(R.string.editor_your_note), sub = stringResource(R.string.editor_note_sub, MAX_NOTE))
         val focus = remember { FocusRequester() }
         val keyboard = LocalSoftwareKeyboardController.current
         var value by remember { mutableStateOf(TextFieldValue(note, TextRange(note.length))) }
@@ -1030,7 +1037,7 @@ private fun NoteSheet(note: String, onNote: (String) -> Unit, onDismiss: () -> U
             },
             modifier = Modifier.fillMaxWidth().padding(top = 6.dp).focusRequester(focus),
             minLines = 3,
-            placeholder = { Text("Call Mum on Sunday.", color = Ui.faint) },
+            placeholder = { Text(stringResource(R.string.editor_note_placeholder), color = Ui.faint) },
             supportingText = { Text("${value.text.length} / $MAX_NOTE", color = Ui.faint) },
             shape = RoundedCornerShape(10.dp),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
@@ -1041,7 +1048,7 @@ private fun NoteSheet(note: String, onNote: (String) -> Unit, onDismiss: () -> U
             keyboard?.show()
         }
         Spacer(Modifier.height(10.dp))
-        PrimaryButton("Done", onClick = {
+        PrimaryButton(stringResource(R.string.common_done), onClick = {
             keyboard?.hide()
             close()
         }, modifier = Modifier.fillMaxWidth())
@@ -1057,18 +1064,18 @@ private fun DatesSheet(state: Widget, resumes: Int, onState: (Widget) -> Unit, o
     val today = remember(resumes) { LocalDate.now() }
     val all = remember(resumes) { DayBook.all(ctx).sortedBy { Upcoming.next(it, today) } }
     DiecutSheet(onDismiss) { close ->
-        SheetTitle("Counting down to")
+        SheetTitle(stringResource(R.string.editor_counting_down_to))
         if (all.isNotEmpty()) {
-            SwitchRow("Every date", state.allDates) { onState(state.copy(allDates = it)) }
+            SwitchRow(stringResource(R.string.editor_every_date), state.allDates) { onState(state.copy(allDates = it)) }
             Hairline()
         }
         when {
             all.isEmpty() -> Text(
-                "No dates yet. Add birthdays and special days, and the countdown shows the next one.",
+                stringResource(R.string.editor_dates_none),
                 Modifier.padding(vertical = 14.dp), fontSize = 14.sp, color = Ui.dim,
             )
             state.allDates -> Text(
-                if (all.size == 1) "Shows your one date." else "Shows whichever of your ${all.size} dates comes next.",
+                if (all.size == 1) stringResource(R.string.editor_dates_one) else stringResource(R.string.editor_dates_next, all.size),
                 Modifier.padding(vertical = 14.dp), fontSize = 14.sp, color = Ui.dim,
             )
             else -> LazyColumn(Modifier.heightIn(max = 340.dp).padding(vertical = 6.dp)) {
@@ -1097,12 +1104,12 @@ private fun DatesSheet(state: Widget, resumes: Int, onState: (Widget) -> Unit, o
         }
         Spacer(Modifier.height(6.dp))
         OutlineButton(
-            if (all.isEmpty()) "Add dates" else "Add or change dates",
+            if (all.isEmpty()) stringResource(R.string.common_add_dates) else stringResource(R.string.editor_add_or_change_dates),
             onClick = { ctx.startActivity(Intent(ctx, DatesActivity::class.java)) },
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(8.dp))
-        PrimaryButton("Done", onClick = close, modifier = Modifier.fillMaxWidth())
+        PrimaryButton(stringResource(R.string.common_done), onClick = close, modifier = Modifier.fillMaxWidth())
     }
 }
 
@@ -1111,23 +1118,23 @@ private fun DatesSheet(state: Widget, resumes: Int, onState: (Widget) -> Unit, o
 private fun AddByHand(kind: Kind, onDismiss: () -> Unit, onGoHome: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add it from your home screen") },
+        title = { Text(stringResource(R.string.editor_by_hand_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Add it from your home screen in three steps:", color = Ui.dim)
-                Text("1. Touch and hold an empty spot on your home screen.", color = Ui.fg)
-                Text("2. Tap Widgets, then find Diecut.", color = Ui.fg)
-                Text("3. Drag “Diecut ${kind.noun.lowercase()}” onto the screen.", color = Ui.fg)
-                Text("Your design is waiting there: it's the first thing it offers.", color = Ui.dim, fontSize = 13.sp)
+                Text(stringResource(R.string.editor_by_hand_intro), color = Ui.dim)
+                Text(stringResource(R.string.editor_by_hand_step1), color = Ui.fg)
+                Text(stringResource(R.string.editor_by_hand_step2), color = Ui.fg)
+                Text(stringResource(R.string.editor_by_hand_step3, kind.noun.lowercase()), color = Ui.fg)
+                Text(stringResource(R.string.editor_by_hand_waiting), color = Ui.dim, fontSize = 13.sp)
             }
         },
         confirmButton = {
-            TextLink("Go to home screen", onClick = {
+            TextLink(stringResource(R.string.editor_go_to_home_screen), onClick = {
                 onDismiss()
                 onGoHome()
             })
         },
-        dismissButton = { TextLink("Close", onClick = onDismiss, color = Ui.dim) },
+        dismissButton = { TextLink(stringResource(R.string.common_close), onClick = onDismiss, color = Ui.dim) },
         containerColor = Ui.muted,
     )
 }

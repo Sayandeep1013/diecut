@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
@@ -79,16 +80,16 @@ private fun SettingsScreen(tick: Int, onBack: () -> Unit) {
     fun open(intent: Intent) = runCatching { ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 
     Column(Modifier.fillMaxSize().background(Ui.bg).systemBarsPadding()) {
-        TopBar("Settings", onBack = onBack)
+        TopBar(stringResource(R.string.common_settings), onBack = onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Group("Reminders") {
-                SwitchRow("A reminder on birthdays and special days", remind, Modifier.padding(horizontal = 14.dp)) {
+            Group(stringResource(R.string.settings_reminders)) {
+                SwitchRow(stringResource(R.string.settings_remind_switch), remind, Modifier.padding(horizontal = 14.dp)) {
                     remind = it
                     Reminders.set(ctx, it, time)
                 }
                 if (remind) {
                     Hairline()
-                    TapRow("Time", Reminders.label(ctx, time)) {
+                    TapRow(stringResource(R.string.settings_time), Reminders.label(ctx, time)) {
                         TimePickerDialog(ctx, { _, h, m ->
                             time = LocalTime.of(h, m)
                             Reminders.set(ctx, remind, time)
@@ -96,75 +97,75 @@ private fun SettingsScreen(tick: Int, onBack: () -> Unit) {
                     }
                     if (!allowed) {
                         Hairline()
-                        TapRow("Notifications are off for Diecut", "Turn on") {
+                        TapRow(stringResource(R.string.settings_notifications_off), stringResource(R.string.settings_turn_on)) {
                             open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName))
                         }
                     }
                 }
             }
 
-            Group("Help") {
-                Expand("How do I add a widget?") {
-                    Para("The easy way: on Home, pick a design and tap Add to home screen.")
-                    Para("Or from your home screen: touch and hold an empty spot, tap Widgets, find Diecut and drag the one you want onto the screen. Diecut opens so you can set it up.")
+            Group(stringResource(R.string.settings_help)) {
+                Expand(stringResource(R.string.settings_help_add_q)) {
+                    Para(stringResource(R.string.settings_help_add_1))
+                    Para(stringResource(R.string.settings_help_add_2))
                 }
                 Hairline()
-                Expand("How do I change or remove one?") {
-                    Para("To change one, tap it under “On your home screen” on Diecut's Home. Or touch and hold it on your home screen and choose Edit (on some phones it's called Settings or Widget settings).")
-                    Para("To remove one, touch and hold it on your home screen, then tap Remove.")
+                Expand(stringResource(R.string.settings_help_change_q)) {
+                    Para(stringResource(R.string.settings_help_change_1))
+                    Para(stringResource(R.string.settings_help_change_2))
                 }
                 Hairline()
-                Expand("Photo stacks and slideshows") {
-                    Para("Give a photo widget two or more photos, then choose under Change photo how they take turns:")
-                    Para("Swipe: the photos sit in a stack. Swipe up or down on the widget to go through them.")
-                    Para("5 sec, 30 sec, 1 min: a slideshow. It only turns while the widget is on screen, so it costs no battery.")
-                    Para("Tap, Hourly, Daily: one photo at a time. Tap for the next, or a new one every hour or every day.")
+                Expand(stringResource(R.string.settings_help_stacks_q)) {
+                    Para(stringResource(R.string.settings_help_stacks_1))
+                    Para(stringResource(R.string.settings_help_stacks_2))
+                    Para(stringResource(R.string.settings_help_stacks_3))
+                    Para(stringResource(R.string.settings_help_stacks_4))
                 }
                 Hairline()
-                Expand("Collages") {
-                    Para("A collage is one widget with up to six photos laid on it at a slant. Touch a photo to lift it to the top, drag it to move it, and use two fingers to turn and resize it. Pick a photo in the row below to change its look or remove it. Shuffle scatters them afresh.")
-                    Para("Widgets can't lie on top of each other on a home screen, so a collage is how photos overlap. Already have photo widgets? “From your widgets” brings their photos in; then remove the old ones.")
+                Expand(stringResource(R.string.settings_help_collages_q)) {
+                    Para(stringResource(R.string.settings_help_collages_1))
+                    Para(stringResource(R.string.settings_help_collages_2))
                 }
                 Hairline()
-                Expand("A widget stopped changing") {
-                    Para("Some phones stop apps in the background to save battery. A widget then stops moving on: no new photo each day, a countdown stuck at yesterday. Opening Diecut draws every widget again; to stop it happening, let Diecut run in the background:")
-                    Para("Nothing, Pixel, Motorola: Settings, Apps, Diecut, App battery usage, Unrestricted.")
-                    Para("Samsung: Settings, Apps, Diecut, Battery, Unrestricted. Also check Diecut isn't in Sleeping apps (Battery, Background usage limits).")
-                    Para("Xiaomi, Redmi, POCO: Settings, Apps, Manage apps, Diecut, Battery saver, No restrictions. Turn on Autostart too.")
-                    Para("OnePlus, OPPO, realme: Settings, Apps, Diecut, Battery usage, Allow background activity.")
-                    Para("vivo: Settings, Battery, Background power consumption management, Diecut, Allow.")
+                Expand(stringResource(R.string.settings_help_stopped_q)) {
+                    Para(stringResource(R.string.settings_help_stopped_1))
+                    Para(stringResource(R.string.settings_help_stopped_2))
+                    Para(stringResource(R.string.settings_help_stopped_3))
+                    Para(stringResource(R.string.settings_help_stopped_4))
+                    Para(stringResource(R.string.settings_help_stopped_5))
+                    Para(stringResource(R.string.settings_help_stopped_6))
                     Spacer(Modifier.height(4.dp))
-                    OutlineButton("Open Diecut's app settings", onClick = {
+                    OutlineButton(stringResource(R.string.settings_open_app_settings), onClick = {
                         open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")))
                     }, modifier = Modifier.fillMaxWidth())
                 }
             }
 
-            Group("Tell us") {
-                TapRow("Report a problem or suggest an idea", "Opens GitHub") { open(Intent(Intent.ACTION_VIEW, Uri.parse(ISSUES))) }
+            Group(stringResource(R.string.settings_tell_us)) {
+                TapRow(stringResource(R.string.settings_report), stringResource(R.string.settings_opens_github)) { open(Intent(Intent.ACTION_VIEW, Uri.parse(ISSUES))) }
                 Hairline()
-                TapRow("Share Diecut", null) {
+                TapRow(stringResource(R.string.settings_share), null) {
                     val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-                        .putExtra(Intent.EXTRA_TEXT, "Diecut: home screen widgets cut from paper, for your photos and the days that matter. $LATEST")
-                    open(Intent.createChooser(send, "Share Diecut"))
+                        .putExtra(Intent.EXTRA_TEXT, ctx.getString(R.string.settings_share_text, LATEST))
+                    open(Intent.createChooser(send, ctx.getString(R.string.settings_share)))
                 }
             }
 
-            Group("About") {
-                Expand("Privacy") {
-                    Para("Diecut has no account and no server. The photos you choose are copied into Diecut's own storage on this phone and never uploaded.")
-                    Para("Birthdays are read from your contacts only when you ask (one contact you pick, or an import you agree to), and only names and dates are kept.")
-                    Para("Nothing is sent anywhere. Uninstalling Diecut deletes all of it.")
+            Group(stringResource(R.string.settings_about)) {
+                Expand(stringResource(R.string.settings_privacy)) {
+                    Para(stringResource(R.string.settings_privacy_1))
+                    Para(stringResource(R.string.settings_privacy_2))
+                    Para(stringResource(R.string.settings_privacy_3))
                 }
                 Hairline()
-                Expand("Licences") {
-                    Para("The app's typeface is Geist, used under the SIL Open Font License 1.1:")
+                Expand(stringResource(R.string.settings_licences)) {
+                    Para(stringResource(R.string.settings_licence_geist))
                     val text = remember { runCatching { ctx.resources.openRawResource(R.raw.geist_ofl).bufferedReader().use { it.readText() } }.getOrDefault("") }
                     Text(text, fontSize = 12.sp, lineHeight = 17.sp, color = Ui.faint)
                 }
                 Hairline()
                 Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Version", Modifier.weight(1f), fontSize = 14.sp, color = Ui.fg)
+                    Text(stringResource(R.string.settings_version), Modifier.weight(1f), fontSize = 14.sp, color = Ui.fg)
                     Text(version, fontSize = 14.sp, color = Ui.faint)
                 }
             }
@@ -197,11 +198,13 @@ private fun TapRow(label: String, value: String?, onClick: () -> Unit) {
 @Composable
 private fun Expand(label: String, content: @Composable ColumnScope.() -> Unit) {
     var open by rememberSaveable(label) { mutableStateOf(false) }
+    val expanded = stringResource(R.string.settings_expanded)
+    val collapsed = stringResource(R.string.settings_collapsed)
     Column(Modifier.fillMaxWidth().animateContentSize()) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 52.dp)
                 .clickable(role = Role.Button, onClick = { open = !open })
-                .semantics { stateDescription = if (open) "Open" else "Closed" }
+                .semantics { stateDescription = if (open) expanded else collapsed }
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

@@ -211,7 +211,7 @@ object DayAlarms {
     fun remind(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         if (!Reminders.on(ctx) || !nm.areNotificationsEnabled()) return
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Dates", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, ctx.getString(R.string.dates_channel), NotificationManager.IMPORTANCE_DEFAULT))
         val today = Upcoming.groups(DayBook.all(ctx), LocalDate.now(), 1).firstOrNull()?.takeIf { it.daysAway == 0 } ?: return
         for (d in today.people) {
             val open = PendingIntent.getActivity(
@@ -220,9 +220,9 @@ object DayAlarms {
             )
             val n = Notification.Builder(ctx, CHANNEL)
                 .setSmallIcon(R.drawable.ic_launcher_monochrome)
-                .setContentTitle("Today is ${Upcoming.occasion(listOf(d))}")
-                .setContentText(d.message.ifBlank { "Wish ${d.name} well today." })
-                .setStyle(Notification.BigTextStyle().bigText(d.message.ifBlank { "Wish ${d.name} well today." }))
+                .setContentTitle(ctx.getString(R.string.dates_notify_title, Upcoming.occasion(listOf(d))))
+                .setContentText(d.message.ifBlank { ctx.getString(R.string.dates_notify_text, d.name) })
+                .setStyle(Notification.BigTextStyle().bigText(d.message.ifBlank { ctx.getString(R.string.dates_notify_text, d.name) }))
                 .setContentIntent(open)
                 .setAutoCancel(true)
                 .build()

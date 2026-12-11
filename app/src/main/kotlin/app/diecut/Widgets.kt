@@ -252,7 +252,7 @@ object WidgetDraw {
                 } else {
                     place(views, view, tap.rect)
                     views.setOnClickPendingIntent(view, pending(ctx, id, i, tap.act))
-                    views.setContentDescription(view, tap.label.ifBlank { "Open" })
+                    views.setContentDescription(view, tap.label.ifBlank { ctx.getString(R.string.widget_tap) })
                 }
             }
         } catch (e: Exception) {
@@ -297,29 +297,32 @@ object WidgetDraw {
     /** What a widget shows and what tapping it does, for TalkBack. */
     fun describe(ctx: Context, w: Widget): String = when (w.kind) {
         Kind.PHOTO -> when {
-            w.photos.isEmpty() -> "Photo widget, no photo yet. Opens Diecut to add one"
-            w.photos.size == 1 -> "Photo widget. Opens Diecut to edit it"
-            w.change == Change.TAP -> "Photo widget, ${w.photos.size} photos. Tap for the next one"
-            w.change == Change.SWIPE -> "Photo stack, ${w.photos.size} photos. Swipe up or down for the next one"
-            w.change.seconds > 0 -> "Photo slideshow, ${w.photos.size} photos, a new one every ${w.change.label}. Opens Diecut to edit it"
-            else -> "Photo widget, ${w.photos.size} photos, a new one ${if (w.change == Change.HOUR) "every hour" else "every day"}. Opens Diecut to edit it"
+            w.photos.isEmpty() -> ctx.getString(R.string.widget_talkback_photo_empty)
+            w.photos.size == 1 -> ctx.getString(R.string.widget_talkback_photo_one)
+            w.change == Change.TAP -> ctx.getString(R.string.widget_talkback_photo_tap, w.photos.size)
+            w.change == Change.SWIPE -> ctx.getString(R.string.widget_talkback_photo_swipe, w.photos.size)
+            w.change.seconds > 0 -> ctx.getString(R.string.widget_talkback_photo_slideshow, w.photos.size, w.change.label)
+            else -> ctx.getString(
+                R.string.widget_talkback_photo_timed, w.photos.size,
+                if (w.change == Change.HOUR) ctx.getString(R.string.widget_talkback_every_hour) else ctx.getString(R.string.widget_talkback_every_day),
+            )
         }
-        Kind.COLLAGE -> if (w.cards.isEmpty()) "Collage, no photos yet. Opens Diecut to add them" else "Collage of ${w.cards.size} photos. Opens Diecut to arrange them"
-        Kind.CLOCK -> "Clock. Opens your alarms"
+        Kind.COLLAGE -> if (w.cards.isEmpty()) ctx.getString(R.string.widget_talkback_collage_empty) else ctx.getString(R.string.widget_talkback_collage, w.cards.size)
+        Kind.CLOCK -> ctx.getString(R.string.widget_talkback_clock)
         Kind.COUNTDOWN -> {
             val g = Upcoming.groups(DayBook.forWidget(ctx, w), LocalDate.now(), 1).firstOrNull()
             when {
-                g == null -> "Countdown, no birthdays yet. Opens Diecut to add one"
-                g.daysAway == 0 -> "Today is ${Upcoming.occasion(g.people)}. Opens the celebration"
-                g.daysAway == 1 -> "${Upcoming.occasion(g.people)} is tomorrow. Opens Diecut to choose the dates"
-                else -> "${Upcoming.occasion(g.people)} in ${g.daysAway} days. Opens Diecut to choose the dates"
+                g == null -> ctx.getString(R.string.widget_talkback_countdown_empty)
+                g.daysAway == 0 -> ctx.getString(R.string.widget_talkback_countdown_today, Upcoming.occasion(g.people))
+                g.daysAway == 1 -> ctx.getString(R.string.widget_talkback_countdown_tomorrow, Upcoming.occasion(g.people))
+                else -> ctx.getString(R.string.widget_talkback_countdown_days, Upcoming.occasion(g.people), g.daysAway)
             }
         }
-        Kind.NOTE -> if (w.note.isBlank()) "Note, empty. Opens Diecut to write it" else "Note: ${w.note.trim()}. Opens Diecut to edit it"
+        Kind.NOTE -> if (w.note.isBlank()) ctx.getString(R.string.widget_talkback_note_empty) else ctx.getString(R.string.widget_talkback_note, w.note.trim())
         Kind.APPS -> if (w.apps.isEmpty()) {
-            "Apps widget, no apps yet. Opens Diecut to choose them"
+            ctx.getString(R.string.widget_talkback_apps_empty)
         } else {
-            "Apps: ${w.apps.take(Widget.MAX_APPS).joinToString(", ") { Apps.label(ctx, it) }}. Tap one to open it"
+            ctx.getString(R.string.widget_talkback_apps, w.apps.take(Widget.MAX_APPS).joinToString(", ") { Apps.label(ctx, it) })
         }
     }
 
@@ -464,7 +467,7 @@ private class CardFactory(private val ctx: Context, private val id: Int) : Remot
             // A card that can't be drawn stays empty; the others still turn.
         }
         v.setOnClickFillInIntent(R.id.card, Intent())
-        v.setContentDescription(R.id.card, "Photo ${position + 1} of ${getCount()}")
+        v.setContentDescription(R.id.card, ctx.getString(R.string.widget_talkback_card, position + 1, getCount()))
         return v
     }
 

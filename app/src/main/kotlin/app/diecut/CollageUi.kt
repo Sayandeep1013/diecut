@@ -60,6 +60,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -128,9 +129,9 @@ internal fun CollageCanvas(
     }
 
     val hint = when {
-        live.isEmpty() -> "Tap to add photos"
-        selected in live.indices -> "Drag to move · two fingers to turn and resize"
-        else -> "Touch a photo to move it"
+        live.isEmpty() -> stringResource(R.string.common_tap_to_add_photos)
+        selected in live.indices -> stringResource(R.string.collage_hint_drag)
+        else -> stringResource(R.string.common_touch_photo_to_move)
     }
 
     BoxWithConstraints(
@@ -262,27 +263,27 @@ internal fun CollageParts(
     onShuffle: () -> Unit,
 ) {
     val n = state.cards.size
-    SectionTitle("Photos", note = "$n of ${Collage.MAX_CARDS}")
+    SectionTitle(stringResource(R.string.common_photos), note = stringResource(R.string.common_n_of_m, n, Collage.MAX_CARDS))
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         itemsIndexed(state.cards, key = { i, c -> "$i:${c.photo}" }) { i, c ->
             CardThumb(c.photo, picked = i == selected) { onSelect(if (i == selected) -1 else i) }
         }
         if (importing) {
-            item(key = "adding") { Tile("Adding…") {} }
+            item(key = "adding") { Tile(stringResource(R.string.common_adding)) {} }
         } else if (n < Collage.MAX_CARDS) {
-            item(key = "add") { Tile(if (n == 0) "Add photos" else "Add") { onAddPhotos() } }
-            if (hasWidgets) item(key = "widgets") { Tile("From your widgets") { onFromWidgets() } }
+            item(key = "add") { Tile(if (n == 0) stringResource(R.string.common_add_photos) else stringResource(R.string.common_add)) { onAddPhotos() } }
+            if (hasWidgets) item(key = "widgets") { Tile(stringResource(R.string.collage_from_widgets)) { onFromWidgets() } }
         }
     }
     Spacer(Modifier.height(14.dp))
     val card = state.cards.getOrNull(selected)
     if (card != null) {
-        SectionTitle("This photo")
+        SectionTitle(stringResource(R.string.collage_this_photo))
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Segmented(Collage.SHAPES, card.shape, { it.label }, Modifier.weight(1f), fill = true) { s ->
                 onState(state.withCards(state.cards.mapIndexed { i, c -> if (i == selected) c.copy(shape = s) else c }))
             }
-            OutlineButton("Remove", onClick = {
+            OutlineButton(stringResource(R.string.common_remove), onClick = {
                 onSelect(-1)
                 onState(state.withCards(state.cards.filterIndexed { i, _ -> i != selected }))
             })
@@ -291,7 +292,7 @@ internal fun CollageParts(
     }
     if (n >= 2) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            OutlineButton("Shuffle the layout", onClick = onShuffle, modifier = Modifier.fillMaxWidth())
+            OutlineButton(stringResource(R.string.collage_shuffle), onClick = onShuffle, modifier = Modifier.fillMaxWidth())
         }
         Spacer(Modifier.height(18.dp))
     }
@@ -306,8 +307,8 @@ private fun CardThumb(name: String, picked: Boolean, onClick: () -> Unit) {
     }
     Box(
         Modifier.size(70.dp).selectionRing(picked, radius = 10.dp)
-            .clickable(role = SemanticRole.Button, onClickLabel = if (picked) "Let go of this photo" else "Pick this photo", onClick = onClick)
-            .semantics { contentDescription = if (picked) "Photo, picked" else "Photo" },
+            .clickable(role = SemanticRole.Button, onClickLabel = if (picked) stringResource(R.string.collage_let_go) else stringResource(R.string.collage_pick_photo), onClick = onClick)
+            .semantics { contentDescription = if (picked) ctx.getString(R.string.collage_photo_picked) else ctx.getString(R.string.common_photo) },
     ) {
         pic?.let { Image(it, null, Modifier.fillMaxSize().padding(3.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop) }
     }
@@ -346,12 +347,12 @@ internal fun FromWidgetsSheet(room: Int, onPick: (List<Widget>) -> Unit, onPhoto
     var picked by remember { mutableStateOf(emptySet<Int>()) }
     DiecutSheet(onDismiss) { close ->
         SheetTitle(
-            "From your photo widgets",
-            sub = "Their photos join the collage. The widgets stay on your home screen until you remove them: touch and hold one, then Remove.",
+            stringResource(R.string.collage_from_photo_widgets),
+            sub = stringResource(R.string.collage_from_widgets_sub),
         )
         Spacer(Modifier.height(12.dp))
         if (sources.isEmpty()) {
-            Text("No photo widgets with a photo yet.", fontSize = 14.sp, color = Ui.faint)
+            Text(stringResource(R.string.collage_no_photo_widgets), fontSize = 14.sp, color = Ui.faint)
         } else {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 sources.forEachIndexed { i, w ->
@@ -359,24 +360,24 @@ internal fun FromWidgetsSheet(room: Int, onPick: (List<Widget>) -> Unit, onPhoto
                     val full = !on && picked.size >= room
                     Box(
                         Modifier.size(92.dp).selectionRing(on, radius = 12.dp)
-                            .clickable(enabled = !full, role = SemanticRole.Checkbox, onClickLabel = if (on) "Leave out" else "Add to the collage") {
+                            .clickable(enabled = !full, role = SemanticRole.Checkbox, onClickLabel = if (on) stringResource(R.string.collage_leave_out) else stringResource(R.string.collage_add_to_collage)) {
                                 picked = if (on) picked - i else picked + i
                             }
                             .padding(10.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        WidgetPicture(w, 150f, 150f, 72f / 150f, description = if (on) "${describe(ctx, w)}, picked" else describe(ctx, w))
+                        WidgetPicture(w, 150f, 150f, 72f / 150f, description = if (on) stringResource(R.string.collage_picked_description, describe(ctx, w)) else describe(ctx, w))
                     }
                 }
             }
             if (picked.size >= room) {
                 Spacer(Modifier.height(8.dp))
-                Text("A collage holds ${Collage.MAX_CARDS} photos.", fontSize = 13.sp, color = Ui.faint)
+                Text(stringResource(R.string.collage_holds, Collage.MAX_CARDS), fontSize = 13.sp, color = Ui.faint)
             }
         }
         Spacer(Modifier.height(16.dp))
         PrimaryButton(
-            if (picked.isEmpty()) "Pick some photos above" else "Add ${picked.size} to the collage",
+            if (picked.isEmpty()) stringResource(R.string.collage_pick_some) else stringResource(R.string.collage_add_n, picked.size),
             onClick = {
                 onPick(picked.sorted().map { sources[it] })
                 close()
@@ -385,7 +386,7 @@ internal fun FromWidgetsSheet(room: Int, onPick: (List<Widget>) -> Unit, onPhoto
             enabled = picked.isNotEmpty(),
         )
         Spacer(Modifier.height(8.dp))
-        OutlineButton("Choose from your photos instead", onClick = {
+        OutlineButton(stringResource(R.string.collage_choose_instead), onClick = {
             close()
             onPhotos()
         }, modifier = Modifier.fillMaxWidth())

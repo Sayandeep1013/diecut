@@ -102,7 +102,7 @@ object Renderer {
             if (shown.cards.isEmpty()) {
                 val r = RectF(wDp * 0.3f, hDp * 0.14f, wDp * 0.7f, hDp * 0.86f)
                 c.drawRoundRect(r, 6f, 6f, fill(mix(pal.paper, pal.ink, 0.06f)))
-                prompt(c, "Add photos", r, pal.ink)
+                prompt(c, ctx.getString(R.string.common_add_photos), r, pal.ink)
             } else {
                 Collage.draw(ctx, c, shown, wDp, hDp, u)
             }
@@ -213,7 +213,7 @@ object Renderer {
         }
         if (w.photos.isEmpty()) {
             c.drawPath(cut.window, fill(mix(pal.paper, pal.ink, 0.1f)))
-            prompt(c, "Add a photo", cut.safe, pal.ink)
+            prompt(c, ctx.getString(R.string.common_add_a_photo), cut.safe, pal.ink)
             return
         }
         val frames = cut.frames
@@ -377,7 +377,7 @@ object Renderer {
             Triple(flat, info.loadIcon(pm), info.loadLabel(pm).toString())
         }
         if (entries.isEmpty()) {
-            prompt(c, "Add apps", safe, pal.ink)
+            prompt(c, ctx.getString(R.string.common_add_apps), safe, pal.ink)
             return emptyList()
         }
         val frames = cut.frames
@@ -428,7 +428,7 @@ object Renderer {
         val r = RectF(box.left + m, box.top + m, box.right - m, box.bottom - m)
         val text = w.note.trim()
         if (text.isEmpty()) {
-            prompt(c, "Write a note", r, pal.ink)
+            prompt(c, ctx.getString(R.string.common_write_note), r, pal.ink)
             return
         }
         val face = w.font.typeface(ctx)
@@ -466,7 +466,7 @@ object Renderer {
     private fun dates(ctx: Context, c: Canvas, w: Widget, safe: RectF, pal: Palette): Boolean {
         val groups = Upcoming.groups(DayBook.forWidget(ctx, w), LocalDate.now(), 4)
         if (groups.isEmpty()) {
-            prompt(c, "Add a birthday", safe, pal.ink)
+            prompt(c, ctx.getString(R.string.widget_prompt_add_birthday), safe, pal.ink)
             return false
         }
         val g = groups[0]
@@ -474,8 +474,8 @@ object Renderer {
         val medium = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         val italic = Typeface.create(Typeface.SERIF, Typeface.ITALIC)
         val soft = pal.soft
-        val big = when (g.daysAway) { 0 -> "Today"; 1 -> "Tomorrow"; else -> "${g.daysAway}" }
-        val under = if (g.daysAway > 1) "days to go" else ""
+        val big = when (g.daysAway) { 0 -> ctx.getString(R.string.widget_today); 1 -> ctx.getString(R.string.widget_tomorrow); else -> "${g.daysAway}" }
+        val under = if (g.daysAway > 1) ctx.getString(R.string.widget_days_to_go) else ""
         val note = if (g.daysAway == 0) g.people.map { it.message.trim() }.filter { it.isNotEmpty() }.joinToString("\n") else ""
         val date = g.date.format(DateTimeFormatter.ofPattern("EEE d MMM"))
         val word = g.daysAway <= 1
@@ -487,7 +487,7 @@ object Renderer {
             stack(c, left, listOf(Line(big, bigSize, light, pal.accent), Line(under, small, medium, soft)), Layout.Alignment.ALIGN_CENTER)
             val right = RectF(left.right + safe.height() * 0.12f, safe.top, safe.right, safe.bottom)
             val after = groups.getOrNull(1)
-            val next = after?.let { "Then ${Upcoming.names(it.people.map { p -> p.name })} · ${away(it.daysAway)}" }
+            val next = after?.let { ctx.getString(R.string.widget_then, Upcoming.names(it.people.map { p -> p.name }), away(ctx, it.daysAway)) }
             stack(c, right, listOfNotNull(
                 Line(Upcoming.occasion(g.people), small * 1.3f, medium, pal.ink, 2),
                 Line(date, small, Typeface.DEFAULT, soft),
@@ -514,7 +514,7 @@ object Renderer {
             var y = main.bottom + small * 0.5f
             c.drawLine(safe.left + small, y, safe.right - small, y, pen)
             for (r in rest) {
-                val whenText = away(r.daysAway)
+                val whenText = away(ctx, r.daysAway)
                 val row = RectF(safe.left + small, y, safe.right - small, y + rowH)
                 val whenW = TextPaint().apply { textSize = small; typeface = Typeface.DEFAULT }.measureText(whenText) + small
                 stack(c, RectF(row.left, row.top, row.right - whenW, row.bottom), listOf(Line(Upcoming.names(r.people.map { it.name }), small, medium, pal.ink)), Layout.Alignment.ALIGN_NORMAL)
@@ -525,7 +525,7 @@ object Renderer {
         return g.daysAway == 0
     }
 
-    private fun away(days: Int) = if (days == 1) "tomorrow" else "$days days"
+    private fun away(ctx: Context, days: Int) = if (days == 1) ctx.getString(R.string.widget_tomorrow_lower) else ctx.getString(R.string.widget_days_away, days)
 
     /** The size [s] would be in [face] to be [width] wide. */
     private fun fitSize(s: String, face: Typeface, width: Float): Float {

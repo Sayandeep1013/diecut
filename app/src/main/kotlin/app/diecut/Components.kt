@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -117,10 +118,11 @@ fun TextLink(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, c
 /** A back arrow in a small bordered square, with a full-size touch target. */
 @Composable
 fun BackButton(onClick: () -> Unit) {
+    val back = stringResource(R.string.common_back)
     Box(
         Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
             .clickable(role = SemanticRole.Button, onClick = onClick)
-            .semantics { contentDescription = "Back" },
+            .semantics { contentDescription = back },
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -393,7 +395,7 @@ fun WidgetPicture(w: Widget?, wDp: Float, hDp: Float, scale: Float, modifier: Mo
 
 /** "A photo, stamp, paper": what a widget is, for TalkBack. */
 fun describe(ctx: Context, w: Widget): String =
-    if (w.kind == Kind.COLLAGE) "A collage of ${w.cards.size} photos, ${Palettes.resolve(ctx, w.palette).label.lowercase()}"
+    if (w.kind == Kind.COLLAGE) ctx.getString(R.string.common_describe_collage, w.cards.size, Palettes.resolve(ctx, w.palette).label.lowercase())
     else "${w.kind.label}, ${w.shape.label.lowercase()}, ${Palettes.resolve(ctx, w.palette).label.lowercase()}"
 
 /** The kind's one-word name: "Photo", "Clock". */
@@ -451,7 +453,7 @@ private fun StarterTile(s: Starter, w: Widget, wall: Brush, modifier: Modifier, 
     val k = min(124f / size.w, 88f / size.h)
     Column(
         modifier.clip(shape).background(Ui.card).border(1.dp, Ui.line, shape)
-            .clickable(role = SemanticRole.Button, onClickLabel = "Make one") { onPick(s) }
+            .clickable(role = SemanticRole.Button, onClickLabel = stringResource(R.string.common_make_one)) { onPick(s) }
             .semantics { contentDescription = "${s.title}. ${s.blurb}" },
     ) {
         Box(Modifier.fillMaxWidth().height(112.dp).background(wall), contentAlignment = Alignment.Center) {

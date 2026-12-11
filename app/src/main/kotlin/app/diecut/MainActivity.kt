@@ -41,6 +41,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -121,25 +123,25 @@ private fun Home(tick: Int, onStarter: (Starter) -> Unit, onPlaced: (Int) -> Uni
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Brand()
                 Spacer(Modifier.weight(1f))
-                TextLink("Settings", onClick = onSettings, color = Ui.dim)
+                TextLink(stringResource(R.string.common_settings), onClick = onSettings, color = Ui.dim)
             }
             Spacer(Modifier.height(14.dp))
             Text(
-                "Your people, your home screen, cut from paper.",
+                stringResource(R.string.home_headline),
                 fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.9).sp, color = Ui.fg,
             )
             Spacer(Modifier.height(6.dp))
-            Text("Pick a design. You can change its shape and colour next.", fontSize = 14.sp, lineHeight = 21.sp, color = Ui.dim)
+            Text(stringResource(R.string.home_subhead), fontSize = 14.sp, lineHeight = 21.sp, color = Ui.dim)
         }
         for (group in Starter.Group.entries) {
             ShelfTitle(group.title, null)
             StarterGrid(Starter.entries.filter { it.group == group }, onPick = onStarter)
         }
 
-        ShelfTitle("On your home screen", if (ids.isEmpty()) null else if (ids.size == 1) "1 widget" else "${ids.size} widgets")
+        ShelfTitle(stringResource(R.string.home_on_home_screen), if (ids.isEmpty()) null else pluralStringResource(R.plurals.home_widgets, ids.size, ids.size))
         if (ids.isEmpty()) {
             Text(
-                "Nothing yet. Pick something above.",
+                stringResource(R.string.home_nothing_yet),
                 Modifier.padding(horizontal = 20.dp).padding(bottom = 8.dp), fontSize = 14.sp, color = Ui.faint,
             )
         } else {
@@ -165,7 +167,7 @@ private fun Brand() {
             for (i in 0..2) drawCircle(Ui.bg, hole, Offset(size.width * (0.2f + 0.3f * i), 0f))
         }
         Spacer(Modifier.width(8.dp))
-        Text("Diecut", fontWeight = FontWeight.SemiBold, fontSize = 15.sp, letterSpacing = (-0.15).sp, color = Ui.fg)
+        Text(stringResource(R.string.home_brand), fontWeight = FontWeight.SemiBold, fontSize = 15.sp, letterSpacing = (-0.15).sp, color = Ui.fg)
     }
 }
 
@@ -186,11 +188,11 @@ private fun PlacedItem(id: Int, tick: Int, onPlaced: (Int) -> Unit) {
     }
     val shape = RoundedCornerShape(14.dp)
     val p = placed
-    val name = p?.let { if (it.widget.kind == Kind.COLLAGE) "Collage · ${it.widget.cards.size} photos" else "${it.widget.kind.noun} · ${it.widget.shape.label}" } ?: ""
+    val name = p?.let { if (it.widget.kind == Kind.COLLAGE) stringResource(R.string.home_placed_collage, it.widget.cards.size) else "${it.widget.kind.noun} · ${it.widget.shape.label}" } ?: ""
     Column(
         Modifier.width(108.dp).clip(shape).background(Ui.card).border(1.dp, Ui.line, shape)
-            .clickable(role = SemanticRole.Button, onClickLabel = "Change it") { onPlaced(id) }
-            .semantics { contentDescription = p?.let { "${describe(ctx, it.widget)}. On your home screen." } ?: "A widget on your home screen" }
+            .clickable(role = SemanticRole.Button, onClickLabel = stringResource(R.string.home_change_it)) { onPlaced(id) }
+            .semantics { contentDescription = p?.let { ctx.getString(R.string.home_placed_description, describe(ctx, it.widget)) } ?: ctx.getString(R.string.home_placed_unknown) }
             .padding(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -218,12 +220,11 @@ private fun DatesRow(count: Int, onDates: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text("Birthdays and special days", fontSize = 14.5.sp, fontWeight = FontWeight.Medium, color = Ui.fg)
+            Text(stringResource(R.string.dates_title), fontSize = 14.5.sp, fontWeight = FontWeight.Medium, color = Ui.fg)
             Text(
                 when (count) {
-                    0 -> "Add the days your countdowns count to"
-                    1 -> "1 date"
-                    else -> "$count dates"
+                    0 -> stringResource(R.string.home_dates_empty)
+                    else -> pluralStringResource(R.plurals.common_dates, count, count)
                 },
                 fontSize = 12.5.sp, color = Ui.faint,
             )
