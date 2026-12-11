@@ -164,6 +164,19 @@ object Renderer {
     // ------------------------------------------------------------- what a widget shows
 
     private fun photo(ctx: Context, c: Canvas, w: Widget, cut: Cut, u: Float, pal: Palette) {
+        if (w.photos.isEmpty() && w.sample) {
+            // A showcase: painted stand-ins where the person's photos will go.
+            val frames = cut.frames
+            if (frames == null) {
+                val win = cut.windowRect
+                crop(c, Samples.picture(0, (max(win.width(), win.height()) * u).roundToInt()), win, cut.window, pal)
+            } else {
+                for ((i, f) in frames.withIndex()) {
+                    crop(c, Samples.picture(i, (max(f.width(), f.height()) * u).roundToInt()), f, Path().apply { addRoundRect(f, 2f, 2f, Path.Direction.CW) }, pal)
+                }
+            }
+            return
+        }
         if (w.photos.isEmpty()) {
             c.drawPath(cut.window, fill(mix(pal.paper, pal.ink, 0.1f)))
             prompt(c, "Add a photo", cut.safe, pal.ink)

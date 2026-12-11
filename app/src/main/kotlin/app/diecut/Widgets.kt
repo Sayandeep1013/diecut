@@ -21,7 +21,11 @@ import android.widget.RemoteViews
 import java.time.LocalDate
 import kotlin.math.min
 
-/** The widgets in the picker, one for each size class. Any kind of widget can go in any of them. */
+/**
+ * A Diecut widget. The picker lists one for each kind (photo, clock...),
+ * each resizable. The four by size (small, wide...) came first: they are
+ * hidden from the picker now but kept, so widgets placed with them stay.
+ */
 abstract class DiecutWidget : AppWidgetProvider() {
     override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
         // Also the periodic update (every half hour), when photos take turns.
@@ -44,6 +48,13 @@ abstract class DiecutWidget : AppWidgetProvider() {
     override fun onRestored(ctx: Context, oldIds: IntArray, newIds: IntArray) = Store.restore(ctx, oldIds, newIds)
 }
 
+class PhotoWidget : DiecutWidget()
+class ClockWidget : DiecutWidget()
+class CountdownWidget : DiecutWidget()
+class NoteWidget : DiecutWidget()
+class AppsWidget : DiecutWidget()
+
+// Diecut 1.1's widgets, by size: hidden from the picker, kept for the ones already placed.
 class SmallWidget : DiecutWidget()
 class WideWidget : DiecutWidget()
 class LargeWidget : DiecutWidget()
@@ -67,6 +78,8 @@ class TapReceiver : BroadcastReceiver() {
                     WidgetDraw.draw(ctx, AppWidgetManager.getInstance(ctx), id)
                 }
                 Store.setPending(ctx, id)
+                // The editor that asked is waiting to say "It's on your home screen".
+                Store.setPinned(ctx, id)
             }
         }
     }
@@ -78,18 +91,30 @@ class TapReceiver : BroadcastReceiver() {
 }
 
 object WidgetDraw {
-    /** What EditorActivity is opened for: a new widget of this [Kind] (its name). */
-    const val EXTRA_KIND = "kind"
+    /** What EditorActivity is opened for: a new widget from this [Starter] (its name). */
+    const val EXTRA_STARTER = "starter"
 
     /** Where EditorActivity starts: a [Start] name. */
     const val EXTRA_START = "start"
 
-    val providers: Map<SizeClass, Class<*>> = linkedMapOf(
+    /** The picker's widgets, one for each kind. */
+    val kinds: Map<Kind, Class<*>> = linkedMapOf(
+        Kind.PHOTO to PhotoWidget::class.java,
+        Kind.CLOCK to ClockWidget::class.java,
+        Kind.COUNTDOWN to CountdownWidget::class.java,
+        Kind.NOTE to NoteWidget::class.java,
+        Kind.APPS to AppsWidget::class.java,
+    )
+
+    /** Diecut 1.1's widgets, by size: no longer in the picker. */
+    val bySize: Map<SizeClass, Class<*>> = linkedMapOf(
         SizeClass.SMALL to SmallWidget::class.java,
         SizeClass.WIDE to WideWidget::class.java,
         SizeClass.LARGE to LargeWidget::class.java,
         SizeClass.TALL to TallWidget::class.java,
     )
+
+    private val allProviders: List<Class<*>> get() = kinds.values + bySize.values
 
     private val taps = intArrayOf(
         R.id.tap0, R.id.tap1, R.id.tap2, R.id.tap3, R.id.tap4, R.id.tap5,
@@ -108,7 +133,7 @@ object WidgetDraw {
 
     fun allIds(ctx: Context): List<Int> {
         val mgr = AppWidgetManager.getInstance(ctx)
-        return providers.values.flatMap { mgr.getAppWidgetIds(ComponentName(ctx, it)).toList() }
+        return allProviders.flatMap { mgr.getAppWidgetIds(ComponentName(ctx, it)).toList() }
     }
 
     fun drawAll(ctx: Context) {
@@ -297,17 +322,17 @@ object WidgetDraw {
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     /**
-     * Ask the launcher to add [w] at its kind's usual size. It is kept as the
-     * draft until the launcher says which id it got ([TapReceiver.ACTION_PINNED]).
+     * Ask the launcher to add [w] at [cls] (its starter's size). It is kept as
+     * the draft until the launcher says which id it got ([TapReceiver.ACTION_PINNED]).
      * False when the launcher can't (the person adds it from the home screen).
      */
-    fun pin(ctx: Context, w: Widget): Boolean {
+    fun pin(ctx: Context, w: Widget, cls: SizeClass = w.kind.size): Boolean {
         val mgr = AppWidgetManager.getInstance(ctx)
         // Some launchers say yes, then refuse, or throw when asked from the background.
         return try {
             if (!mgr.isRequestPinAppWidgetSupported) return false
             Store.setDraft(ctx, w)
-            val cls = w.kind.size
+            Store.setPinned(ctx, 0)
             // The launcher fills in the new widget's id, so the callback's intent is mutable (and explicit).
             val done = PendingIntent.getBroadcast(
                 ctx, 1,
@@ -318,7 +343,7 @@ object WidgetDraw {
             val extras = runCatching {
                 Bundle().apply { putParcelable(AppWidgetManager.EXTRA_APPWIDGET_PREVIEW, previewViews(ctx, w, cls)) }
             }.getOrNull()
-            mgr.requestPinAppWidget(ComponentName(ctx, providers.getValue(cls)), extras, done)
+            mgr.requestPinAppWidget(ComponentName(ctx, kinds.getValue(w.kind)), extras, done)
         } catch (e: Exception) {
             false
         }
@@ -337,9 +362,10 @@ object WidgetDraw {
         val mgr = AppWidgetManager.getInstance(ctx)
         val u = min(ctx.resources.displayMetrics.density, 2f)
         var all = true
-        for ((cls, provider) in providers) {
+        for ((kind, provider) in kinds) {
+            val cls = kind.size
             val done = try {
-                mgr.setWidgetPreview(ComponentName(ctx, provider), AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN, views(ctx, null, showcase(cls), cls.w, cls.h, u))
+                mgr.setWidgetPreview(ComponentName(ctx, provider), AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN, views(ctx, null, showcase(ctx, kind), cls.w, cls.h, u))
             } catch (e: Exception) {
                 false
             }
@@ -348,11 +374,13 @@ object WidgetDraw {
         if (all) prefs.edit().putLong("version", version).apply()
     }
 
-    /** What the widget picker shows for [cls]: a widget that looks right with nothing of yours in it. */
-    fun showcase(cls: SizeClass): Widget = when (cls) {
-        SizeClass.SMALL -> Widget(Kind.CLOCK, shape = Shape.CIRCLE, palette = "ink", analogue = true)
-        SizeClass.WIDE -> Widget(Kind.COUNTDOWN, shape = Shape.TICKET, palette = "mustard")
-        SizeClass.LARGE -> Widget(Kind.NOTE, shape = Shape.STAMP, palette = "paper", note = "Call mum on Sunday.")
-        SizeClass.TALL -> Widget(Kind.CLOCK, shape = Shape.ARCH, palette = "mustard", analogue = false, font = Font.SERIF)
+    /** What the widget picker shows for [kind]: its first starter, with sample content. */
+    fun showcase(ctx: Context, kind: Kind): Widget =
+        Starter.of(kind).first().showcase(runCatching { Apps.suggested(ctx) }.getOrDefault(emptyList()))
+
+    /** The kind a placed widget's picker entry stands for; null for 1.1's size widgets. */
+    fun kindOf(ctx: Context, id: Int): Kind? {
+        val name = AppWidgetManager.getInstance(ctx).getAppWidgetInfo(id)?.provider?.className ?: return null
+        return kinds.entries.firstOrNull { it.value.name == name }?.key
     }
 }

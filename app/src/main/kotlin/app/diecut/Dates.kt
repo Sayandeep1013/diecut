@@ -61,6 +61,7 @@ object DayBook {
 
     /** The dates a countdown widget follows: all of them, or the ones chosen for it. */
     fun forWidget(ctx: Context, w: Widget?): List<Day> {
+        if (w?.sample == true) return Samples.days()
         val all = all(ctx)
         return if (w == null || w.allDates) all else all.filter { it.id in w.dates }
     }

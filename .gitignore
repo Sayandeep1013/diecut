@@ -7,3 +7,4 @@ local.properties
 *.p12
 *.jks
 .DS_Store
+__pycache__/

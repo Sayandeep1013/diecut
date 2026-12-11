@@ -42,7 +42,6 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -422,79 +421,43 @@ fun loadThumb(ctx: Context, name: String, px: Int): Bitmap? = try {
     null
 }
 
-// ---------- The five kinds, as tiles ----------
+// ---------- Finished designs, as tiles ----------
 
-/** What a kind's tile shows: a real widget of that kind, dressed as in the design mockups. */
-fun sample(ctx: Context, kind: Kind): Widget = when (kind) {
-    Kind.PHOTO -> Widget(kind)
-    Kind.CLOCK -> Widget(kind, shape = Shape.SQUIRCLE, palette = "sage", analogue = false)
-    Kind.COUNTDOWN -> Widget(kind, shape = Shape.SCALLOP)
-    Kind.NOTE -> Widget(kind, palette = "cream", note = "Call Mum on Sunday.")
-    Kind.APPS -> Widget(kind, palette = "mustard", apps = runCatching { Apps.suggested(ctx).take(4) }.getOrDefault(emptyList()))
-}
-
-/** The dark stage a tile's widget sits on. */
-private fun Modifier.tileArt(): Modifier = clip(RoundedCornerShape(10.dp)).drawBehind {
-    drawRect(Ui.card)
-    drawRect(Brush.radialGradient(listOf(Color(0xFF1F1F24), Ui.card), center = Offset(size.width / 2, 0f), radius = size.width * 0.9f))
-}
-
-/** The five kinds, two to a row and the apps across the bottom, each a real widget. */
+/** [starters] two to a row, each the real widget it makes, over the wallpaper's colours. */
 @Composable
-fun KindTiles(modifier: Modifier = Modifier, onPick: (Kind) -> Unit) {
+fun StarterGrid(starters: List<Starter>, modifier: Modifier = Modifier, onPick: (Starter) -> Unit) {
     val ctx = LocalContext.current
-    // Samples read the apps list: made once, off the main thread.
-    val samples by produceState<Map<Kind, Widget>>(emptyMap()) {
-        value = withContext(Dispatchers.Default) { Kind.entries.associateWith { sample(ctx, it) } }
+    // The dock shows the person's own apps: read once, off the main thread.
+    val apps by produceState(emptyList<String>()) {
+        value = withContext(Dispatchers.Default) { runCatching { Apps.suggested(ctx) }.getOrDefault(emptyList()) }
     }
+    val wall = rememberWallpaperBrush()
     Column(modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        for (pair in listOf(Kind.PHOTO to Kind.CLOCK, Kind.COUNTDOWN to Kind.NOTE)) {
+        for (row in starters.chunked(2)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                KindTile(pair.first, samples[pair.first], Modifier.weight(1f), onPick)
-                KindTile(pair.second, samples[pair.second], Modifier.weight(1f), onPick)
+                for (s in row) StarterTile(s, s.showcase(apps), wall, Modifier.weight(1f), onPick)
+                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
-        WideKindTile(Kind.APPS, samples[Kind.APPS], onPick)
     }
 }
 
 @Composable
-private fun KindTile(kind: Kind, w: Widget?, modifier: Modifier, onPick: (Kind) -> Unit) {
+private fun StarterTile(s: Starter, w: Widget, wall: Brush, modifier: Modifier, onPick: (Starter) -> Unit) {
     val shape = RoundedCornerShape(14.dp)
-    val size = kind.size
-    val k = min(120f / size.w, 80f / size.h)
+    val size = s.size
+    val k = min(124f / size.w, 88f / size.h)
     Column(
         modifier.clip(shape).background(Ui.card).border(1.dp, Ui.line, shape)
-            .clickable(role = SemanticRole.Button, onClickLabel = "Make one") { onPick(kind) }
-            .padding(12.dp),
+            .clickable(role = SemanticRole.Button, onClickLabel = "Make one") { onPick(s) }
+            .semantics { contentDescription = "${s.title}. ${s.blurb}" },
     ) {
-        Box(Modifier.fillMaxWidth().height(96.dp).tileArt(), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(112.dp).background(wall), contentAlignment = Alignment.Center) {
             WidgetPicture(w, size.w, size.h, k, description = "")
         }
-        Spacer(Modifier.height(10.dp))
-        Text(kind.label, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, color = Ui.fg, letterSpacing = (-0.1).sp)
-        Text(kind.blurb, fontSize = 12.5.sp, color = Ui.faint)
-    }
-}
-
-@Composable
-private fun WideKindTile(kind: Kind, w: Widget?, onPick: (Kind) -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
-    val size = kind.size
-    val k = min(124f / size.w, 60f / size.h)
-    Row(
-        Modifier.fillMaxWidth().clip(shape).background(Ui.card).border(1.dp, Ui.line, shape)
-            .clickable(role = SemanticRole.Button, onClickLabel = "Make one") { onPick(kind) }
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(132.dp, 68.dp).tileArt(), contentAlignment = Alignment.Center) {
-            WidgetPicture(w, size.w, size.h, k, description = "")
-        }
-        Spacer(Modifier.width(14.dp))
-        Column {
-            Text(kind.label, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, color = Ui.fg, letterSpacing = (-0.1).sp)
-            Text(kind.blurb, fontSize = 12.5.sp, color = Ui.faint)
+        Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 9.dp, bottom = 11.dp)) {
+            Text(s.title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Ui.fg, letterSpacing = (-0.1).sp, maxLines = 1)
+            Text(s.blurb, fontSize = 12.5.sp, color = Ui.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

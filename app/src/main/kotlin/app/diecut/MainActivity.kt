@@ -53,8 +53,9 @@ import kotlin.math.min
 import androidx.compose.ui.semantics.Role as SemanticRole
 
 /**
- * Home: what should the home screen show? Five kinds to start one, the
- * widgets already placed (tap to change one), and the dates book.
+ * Home: finished designs to start from, in two rows (for the people you
+ * love, for a home screen that looks good), the widgets already placed (tap
+ * to change one), and the dates book.
  */
 class MainActivity : ComponentActivity() {
     /** Goes up whenever the placed widgets may have changed, so the list is read again. */
@@ -72,7 +73,7 @@ class MainActivity : ComponentActivity() {
             DiecutTheme {
                 Home(
                     tick = tick,
-                    onKind = { k -> startActivity(Intent(this, EditorActivity::class.java).putExtra(WidgetDraw.EXTRA_KIND, k.name)) },
+                    onStarter = { s -> startActivity(Intent(this, EditorActivity::class.java).putExtra(WidgetDraw.EXTRA_STARTER, s.name)) },
                     onPlaced = { id -> startActivity(WidgetDraw.editorIntent(this, id)) },
                     onDates = { startActivity(Intent(this, DatesActivity::class.java)) },
                 )
@@ -102,7 +103,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Home(tick: Int, onKind: (Kind) -> Unit, onPlaced: (Int) -> Unit, onDates: () -> Unit) {
+private fun Home(tick: Int, onStarter: (Starter) -> Unit, onPlaced: (Int) -> Unit, onDates: () -> Unit) {
     val ctx = LocalContext.current
     val ids by produceState(emptyList<Int>(), tick) {
         value = withContext(Dispatchers.Default) { runCatching { WidgetDraw.allIds(ctx) }.getOrDefault(emptyList()) }
@@ -115,14 +116,16 @@ private fun Home(tick: Int, onKind: (Kind) -> Unit, onPlaced: (Int) -> Unit, onD
             Brand()
             Spacer(Modifier.height(22.dp))
             Text(
-                "What should your home screen show?",
+                "Your people, your home screen, cut from paper.",
                 fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.9).sp, color = Ui.fg,
             )
             Spacer(Modifier.height(6.dp))
-            Text("Pick one. You can change its shape and colour next.", fontSize = 14.sp, lineHeight = 21.sp, color = Ui.dim)
+            Text("Pick a design. You can change its shape and colour next.", fontSize = 14.sp, lineHeight = 21.sp, color = Ui.dim)
         }
-        Spacer(Modifier.height(18.dp))
-        KindTiles(onPick = onKind)
+        for (group in Starter.Group.entries) {
+            ShelfTitle(group.title, null)
+            StarterGrid(Starter.entries.filter { it.group == group }, onPick = onStarter)
+        }
 
         ShelfTitle("On your home screen", if (ids.isEmpty()) null else if (ids.size == 1) "1 widget" else "${ids.size} widgets")
         if (ids.isEmpty()) {

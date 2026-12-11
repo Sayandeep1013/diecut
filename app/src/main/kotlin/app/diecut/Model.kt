@@ -109,6 +109,9 @@ data class Widget(
     // Countdown: every date in the book, or only [dates] (their ids).
     val allDates: Boolean = true,
     val dates: List<String> = emptyList(),
+
+    /** A showcase (a Home tile, a picker preview): sample pictures and dates stand in for yours. Never saved. */
+    val sample: Boolean = false,
 ) {
     fun currentPhoto(): String? = if (photos.isEmpty()) null else photos[photoIndex.mod(photos.size)]
 

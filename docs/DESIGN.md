@@ -13,33 +13,43 @@ prompts led nowhere. Free arranging may come back later as one "Arrange" mode.
 1. **One thing per widget.** A widget is one [Kind]: photo, clock, countdown,
    note or apps. Small companions are options of that kind (a clock's date, a
    polaroid's caption), never separate pieces.
-2. **Choose, don't build.** Looks are shapes chosen for each kind, each one
-   designed and tested with that kind. Nothing is dragged, resized, turned or
-   cut by hand.
+2. **Choose, don't build.** You start from a finished design (a starter), and
+   looks are shapes chosen for each kind, each one designed and tested with
+   that kind. Nothing is dragged, resized, turned or cut by hand.
 3. **Every prompt is a button.** "Add a photo" on a widget or in the preview
    opens the photo picker; "Add apps" opens the app list; "Write a note" opens
    the keyboard. Nothing says "tap" and then does something else.
-4. **Never empty.** A new widget starts as a finished design (a clock, a
-   countdown of your dates) or opens straight into the one thing it needs (the
-   photo picker, the app list).
-5. **Three steps.** What to show → make it yours → add to home screen.
-6. **Options only where they mean something.** An option that does nothing in
+4. **Never empty.** Home's designs show sample photos, words and dates where
+   yours will go. A new widget opens straight into the one thing it needs (the
+   photo picker, the app list, the keyboard, the dates book).
+5. **Three steps.** Pick a design → make it yours → add to home screen.
+6. **Big choices first.** What changes what a widget *is* (hands or numbers)
+   is a separate design on Home. The editor shows the 4 best looks and 7
+   colours, with the rest one tap away under "More".
+7. **Options only where they mean something.** An option that does nothing in
    the current state is hidden, not shown disabled (no font for hands, no
    "change photo" for one photo, no caption off a polaroid).
-7. **Plain words.** No "piece", "card", "fill", "role", "ink". Sentence case.
+8. **Plain words.** No "piece", "card", "fill", "role", "ink". Sentence case.
 
 ## Screens
 
 ### Home (MainActivity)
 
-- Title "What should your home screen show?" and five tiles, one per kind,
-  each a real rendered widget of that kind.
+- Title "Your people, your home screen, cut from paper." and the starters
+  (`Starters.kt`) in two rows, one per audience: "For the people you love"
+  (photo stamp, polaroid, birthday ticket, arch) and "For a home screen that
+  looks good" (clock face, digital clock, ticket dock, note). A design is only
+  offered at a size the launcher will really give it (a pinned widget lands at
+  its picker entry's size), so the film strip is a look, not a starter. Each
+  tile is the real renderer's widget over the wallpaper's colours, with
+  sample content, exactly as it will be made.
 - "On your home screen": the widgets already placed, as small renders. Tap one
   to edit it. Empty: "Nothing yet. Pick something above."
 - "Birthdays and special days": opens the dates book (the countdown's source).
 
-Tapping a tile opens **Make it yours** for a new widget of that kind. Photo
-opens the photo picker at once, and Apps opens the app list at once.
+Tapping a tile opens **Make it yours** on that design. Photo designs open the
+photo picker at once, the dock the app list, the note the keyboard, and the
+birthday ticket the dates book when there are no dates yet.
 
 ### Make it yours (EditorActivity)
 
@@ -75,6 +85,16 @@ From top to bottom:
 A placed widget's changes are kept only when you press Save; going back with
 changes asks "Discard changes?". A new widget is only created when the
 launcher adds it.
+
+**Adding to the home screen.** The launcher's "Add to home screen?" dialog
+shows the person's own design. Then the app always says what happened:
+
+- Added: "It's on your home screen", with "Go to my home screen" and "Make
+  another".
+- Back from the dialog without being added: "Not added yet. Your design is
+  kept here", with "Try again" and "Place it myself".
+- A launcher that can't add widgets for apps: three steps to place it by hand;
+  the design waits as the first choice in that kind's set-up.
 
 ### Dates
 
@@ -119,10 +139,15 @@ look's ring fades in.
 
 ## Sizes
 
-Four entries in the system widget picker (Small 2x2, Wide 4x2, Large 4x4, Tall
-2x4), each with a preview drawn by the app. Any kind fits any size, and the
-widget redraws at the size it is given. The app adds a new widget at its kind's
-usual size (photo, clock and note small; countdown and apps wide).
+Five entries in the system widget picker, one per kind: Diecut photo, clock
+and note (2x2), countdown and apps (4x2). Each is resizable and redraws at the
+size it is given, and each has a one-line description and its own preview (on
+Android 15 and later drawn by the app from the kind's first design). Added
+from the picker, the set-up offers that kind's designs; skipped, it becomes
+the kind's first design.
+
+Diecut 1.1's four size entries (small, wide, large, tall) are hidden from the
+picker but kept, so widgets placed with them keep working.
 
 ## Interaction checks
 

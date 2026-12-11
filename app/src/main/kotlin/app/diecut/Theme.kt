@@ -30,7 +30,7 @@ object Ui {
     val line2 = Color(0xFF2E2E33)
     val fg = Color(0xFFFAFAFA)
     val dim = Color(0xFFA1A1AA)
-    val faint = Color(0xFF71717A)
+    val faint = Color(0xFF7C7C85)
 
     /** The raised segment of a segmented control. */
     val raised = Color(0xFF26262A)

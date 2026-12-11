@@ -99,18 +99,22 @@ import androidx.compose.ui.semantics.Role as SemanticRole
  * Make it yours: one widget's editor, with a live preview drawn by the real
  * renderer. Three ways in:
  *
- * - A new widget, from a kind on Home ([WidgetDraw.EXTRA_KIND]): its button
- *   asks the launcher to add it.
+ * - A new widget, from a finished design on Home ([WidgetDraw.EXTRA_STARTER]):
+ *   its button asks the launcher to add it, then says whether it was added.
  * - A placed widget ([AppWidgetManager.EXTRA_APPWIDGET_ID]), from Home, a tap
  *   on the widget ([WidgetDraw.EXTRA_START]) or the launcher's own Edit: Save
  *   keeps the changes, going back offers to discard them.
  * - The launcher's set-up of a widget added from its own picker
- *   ([AppWidgetManager.ACTION_APPWIDGET_CONFIGURE], nothing saved yet): what
- *   should it show first, then the editor.
+ *   ([AppWidgetManager.ACTION_APPWIDGET_CONFIGURE], nothing saved yet): which
+ *   design (of that picker entry's kind), then the editor.
  */
 class EditorActivity : ComponentActivity() {
     /** Goes up each time the screen comes back, so dates changed elsewhere are drawn. */
     private var resumes by mutableIntStateOf(0)
+
+    /** The widget the launcher last added for the app: how a new one learns it was added. */
+    private var pinned by mutableIntStateOf(0)
+    private var unwatch: (() -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -118,23 +122,24 @@ class EditorActivity : ComponentActivity() {
         val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
         val placed = id != AppWidgetManager.INVALID_APPWIDGET_ID
         val configuring = intent.action == AppWidgetManager.ACTION_APPWIDGET_CONFIGURE
-        val kind = intent.getStringExtra(WidgetDraw.EXTRA_KIND)?.let { n -> Kind.entries.firstOrNull { it.name == n } }
+        val starter = Starter.named(intent.getStringExtra(WidgetDraw.EXTRA_STARTER))
         val startName = intent.getStringExtra(WidgetDraw.EXTRA_START)
         val start = Start.entries.firstOrNull { it.name == startName } ?: Start.NONE
-        if (!placed && kind == null) {
+        if (!placed && starter == null) {
             finish()
             return
         }
         // A widget the launcher is setting up is kept whatever happens here.
         if (placed) setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
         val setUp = placed && configuring && Store.saved(this, id) == null
-        val size: Pair<Float, Float> = if (placed) WidgetDraw.size(this, id) else (kind ?: Kind.PHOTO).size.let { it.w to it.h }
+        val cls = starter?.size ?: SizeClass.SMALL
+        val size: Pair<Float, Float> = if (placed) WidgetDraw.size(this, id) else cls.w to cls.h
 
         setContent {
             DiecutTheme {
                 when {
                     setUp -> SetUp(
-                        size = size, resumes = resumes,
+                        kind = WidgetDraw.kindOf(this, id), size = size, resumes = resumes,
                         onDone = { w, fromDraft -> save(id, w, clearDraft = fromDraft) },
                         onExit = { leave(emptySet()) },
                     )
@@ -149,10 +154,12 @@ class EditorActivity : ComponentActivity() {
                         )
                     }
                     else -> MakeItYours(
-                        initial = remember { Widget(kind ?: Kind.PHOTO) }, size = size, start = start, fresh = true, isNew = true,
+                        initial = remember { (starter ?: Starter.PHOTO_STAMP).template }, size = size, start = start, fresh = true, isNew = true,
                         primary = "Add to home screen", resumes = resumes,
-                        onPrimary = { w -> addToHome(w) },
+                        onPrimary = { w -> addToHome(w, cls) },
                         onExit = { leave(emptySet()) },
+                        pinned = pinned,
+                        onMakeAnother = { leave(emptySet()) },
                         onGoHome = { w ->
                             startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                             leave(w.photos.toSet())
@@ -166,18 +173,26 @@ class EditorActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         resumes++
+        // The launcher's "added" may have come while its dialog was up.
+        pinned = Store.pinned(this)
+        unwatch = Store.watchPinned(this) { runOnUiThread { pinned = Store.pinned(this) } }
+    }
+
+    override fun onPause() {
+        unwatch?.invoke()
+        unwatch = null
+        super.onPause()
     }
 
     /**
-     * Ask the launcher to add [w]. The draft keeps it (and its photos) until
-     * the launcher says which widget it became. False: the launcher can't, and
-     * the person is shown how to add it by hand.
+     * Ask the launcher to add [w] at [cls]. The draft keeps it (and its
+     * photos) until the launcher says which widget it became, and this screen
+     * stays to say whether it was added. False: the launcher can't, and the
+     * person is shown how to add it by hand.
      */
-    private fun addToHome(w: Widget): Boolean {
+    private fun addToHome(w: Widget, cls: SizeClass): Boolean {
         Store.setDraft(this, w)
-        val ok = runCatching { WidgetDraw.pin(this, w) }.getOrDefault(false)
-        if (ok) leave(w.photos.toSet())
-        return ok
+        return runCatching { WidgetDraw.pin(this, w, cls) }.getOrDefault(false)
     }
 
     private fun save(id: Int, w: Widget, clearDraft: Boolean) {
@@ -204,9 +219,12 @@ private const val MAX_NOTE = 120
 private const val MAX_CAPTION = 40
 private const val PREVIEW_H = 290f
 
-/** The launcher's set-up for a widget added from its own picker: what should it show, then make it yours. */
+/**
+ * The launcher's set-up for a widget added from its own picker: which design
+ * of its [kind] (every design for 1.1's size widgets), then make it yours.
+ */
 @Composable
-private fun SetUp(size: Pair<Float, Float>, resumes: Int, onDone: (Widget, Boolean) -> Unit, onExit: () -> Unit) {
+private fun SetUp(kind: Kind?, size: Pair<Float, Float>, resumes: Int, onDone: (Widget, Boolean) -> Unit, onExit: () -> Unit) {
     val ctx = LocalContext.current
     var chosen by rememberSaveable(stateSaver = MaybeWidgetSaver) { mutableStateOf<Widget?>(null) }
     var fromDraft by rememberSaveable { mutableStateOf(false) }
@@ -224,7 +242,7 @@ private fun SetUp(size: Pair<Float, Float>, resumes: Int, onDone: (Widget, Boole
         return
     }
     // One made in the app that the launcher couldn't add: offer it first.
-    val draft = remember { runCatching { Store.draft(ctx) }.getOrNull() }
+    val draft = remember { runCatching { Store.draft(ctx) }.getOrNull()?.takeIf { kind == null || it.kind == kind } }
     BackHandler(onBack = onExit)
     Column(Modifier.fillMaxSize().background(Ui.bg).systemBarsPadding()) {
         TopBar("New widget", onBack = onExit)
@@ -238,15 +256,15 @@ private fun SetUp(size: Pair<Float, Float>, resumes: Int, onDone: (Widget, Boole
             }
             Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 18.dp)) {
                 Text(
-                    "What should it show?",
+                    "Pick a design",
                     fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.9).sp, color = Ui.fg,
                     modifier = Modifier.padding(top = 14.dp),
                 )
                 Spacer(Modifier.height(6.dp))
                 Text("Pick one. You can change its shape and colour next.", fontSize = 14.sp, lineHeight = 21.sp, color = Ui.dim)
             }
-            KindTiles { k ->
-                chosen = Widget(k)
+            StarterGrid(if (kind == null) Starter.entries else Starter.of(kind)) { s ->
+                chosen = s.template
                 fromDraft = false
             }
             Spacer(Modifier.height(24.dp))
@@ -280,6 +298,10 @@ private fun DraftTile(draft: Widget, onClick: () -> Unit) {
  * against); [fresh] means a new widget, which opens straight into the one
  * thing it needs. [onPrimary] returns false when it couldn't be done (the
  * launcher won't add widgets), and the add-by-hand help shows.
+ *
+ * A new widget ([isNew]) waits after asking the launcher: [pinned] turning
+ * non-zero means it was added ("It's on your home screen"); coming back from
+ * the launcher's dialog without that means it wasn't, and the design stays.
  */
 @Composable
 private fun MakeItYours(
@@ -293,6 +315,8 @@ private fun MakeItYours(
     onPrimary: (Widget) -> Boolean,
     onExit: () -> Unit,
     onGoHome: (Widget) -> Unit,
+    pinned: Int = 0,
+    onMakeAnother: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -304,6 +328,9 @@ private fun MakeItYours(
     var byHand by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
     val changed = state != initial
+    // Adding to the home screen: asked at which resume, and what came of it.
+    var askedAt by rememberSaveable { mutableIntStateOf(-1) }
+    var outcome by rememberSaveable { mutableStateOf(Outcome.NONE) }
 
     val pickContract = remember { ActivityResultContracts.PickMultipleVisualMedia(Widget.MAX_PHOTOS) }
     val pick = rememberLauncherForActivityResult(pickContract) { uris ->
@@ -325,7 +352,28 @@ private fun MakeItYours(
     }
 
     fun back() {
-        if (changed) askDiscard = true else onExit()
+        if (changed && outcome != Outcome.ADDED) askDiscard = true else onExit()
+    }
+
+    fun add() {
+        outcome = Outcome.NONE
+        if (onPrimary(state)) {
+            if (isNew) askedAt = resumes
+        } else {
+            byHand = true
+        }
+    }
+
+    // The launcher said it added it: say so. Back from its dialog without that: it wasn't (some launchers are slow to say).
+    LaunchedEffect(pinned, resumes, askedAt) {
+        if (!isNew || askedAt < 0) return@LaunchedEffect
+        if (pinned != 0) {
+            outcome = Outcome.ADDED
+            askedAt = -1
+        } else if (resumes > askedAt && outcome == Outcome.NONE) {
+            delay(2500)
+            outcome = Outcome.NOT_ADDED
+        }
     }
 
     // With no dates yet there is nothing to choose: the dates book is where to start.
@@ -355,6 +403,8 @@ private fun MakeItYours(
                 Start.NONE -> if (fresh) {
                     if (state.kind == Kind.PHOTO && state.photos.isEmpty()) pickPhotos()
                     if (state.kind == Kind.APPS && state.apps.isEmpty()) sheet = Sheet.APPS
+                    if (state.kind == Kind.NOTE && state.note.isBlank()) sheet = Sheet.NOTE
+                    if (state.kind == Kind.COUNTDOWN && runCatching { DayBook.all(ctx) }.getOrDefault(emptyList()).isEmpty()) openDates()
                 }
             }
             started = true
@@ -362,6 +412,11 @@ private fun MakeItYours(
     }
 
     BackHandler { back() }
+
+    if (outcome == Outcome.ADDED) {
+        Added(state, w, h, resumes, onGoHome = { onGoHome(state) }, onMakeAnother = onMakeAnother)
+        return
+    }
 
     Column(Modifier.fillMaxSize().background(Ui.bg).systemBarsPadding()) {
         TopBar(state.kind.title, onBack = { back() })
@@ -381,7 +436,7 @@ private fun MakeItYours(
         Hairline()
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (hasMore(state)) OutlineButton("More", onClick = { sheet = Sheet.MORE })
-            PrimaryButton(primary, onClick = { if (!onPrimary(state)) byHand = true }, modifier = Modifier.weight(1f), enabled = !importing)
+            PrimaryButton(primary, onClick = { add() }, modifier = Modifier.weight(1f), enabled = !importing)
         }
     }
 
@@ -408,7 +463,73 @@ private fun MakeItYours(
             containerColor = Ui.muted,
         )
     }
-    if (byHand) AddByHand(state.kind.size, onDismiss = { byHand = false }, onGoHome = { onGoHome(state) })
+    if (byHand) AddByHand(state.kind, onDismiss = { byHand = false }, onGoHome = { onGoHome(state) })
+    if (outcome == Outcome.NOT_ADDED) {
+        NotAdded(
+            onTryAgain = { add() },
+            onByHand = {
+                outcome = Outcome.NONE
+                askedAt = -1
+                byHand = true
+            },
+            // Closed without choosing: not asked again on every return to the screen.
+            onDismiss = {
+                outcome = Outcome.NONE
+                askedAt = -1
+            },
+        )
+    }
+}
+
+/** What came of asking the launcher to add a new widget. */
+private enum class Outcome { NONE, ADDED, NOT_ADDED }
+
+/** Added: the widget as it now is on the home screen, and where to go next. */
+@Composable
+private fun Added(state: Widget, w: Float, h: Float, version: Int, onGoHome: () -> Unit, onMakeAnother: () -> Unit) {
+    val wall = rememberWallpaperBrush()
+    val ctx = LocalContext.current
+    BackHandler(onBack = onMakeAnother)
+    Column(Modifier.fillMaxSize().background(Ui.bg).systemBarsPadding().padding(16.dp)) {
+        Box(
+            Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(16.dp)).background(wall).border(1.dp, Ui.line, RoundedCornerShape(16.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                val k = min(1.6f, min(maxWidth.value * 0.8f / w, maxHeight.value * 0.7f / h))
+                WidgetPicture(state, w, h, k, version = version, description = describe(ctx, state))
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+        Text("It's on your home screen", fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.6).sp, color = Ui.fg)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "To change it later, touch and hold it and choose Edit, or tap it here under \u201cOn your home screen\u201d.",
+            fontSize = 14.sp, lineHeight = 20.sp, color = Ui.dim,
+        )
+        Spacer(Modifier.height(20.dp))
+        PrimaryButton("Go to my home screen", onClick = onGoHome, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(8.dp))
+        OutlineButton("Make another", onClick = onMakeAnother, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+/** The launcher didn't add it (cancelled, or it quietly refused): the design stays here. */
+@Composable
+private fun NotAdded(onTryAgain: () -> Unit, onByHand: () -> Unit, onDismiss: () -> Unit) {
+    DiecutSheet(onDismiss) { close ->
+        SheetTitle("Not added yet", sub = "Your design is kept here. Try again, or place it yourself from the widget list.")
+        Spacer(Modifier.height(10.dp))
+        PrimaryButton("Try again", onClick = {
+            close()
+            onTryAgain()
+        }, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(8.dp))
+        OutlineButton("Place it myself", onClick = {
+            close()
+            onByHand()
+        }, modifier = Modifier.fillMaxWidth())
+    }
 }
 
 /** What tapping the preview does, said under it. */
@@ -599,13 +720,22 @@ private fun AddTile(label: String, onClick: () -> Unit) {
     }
 }
 
-/** The kind's looks, each drawn with what the widget holds. */
+/** How many looks and colours show before "More". */
+private const val FIRST_LOOKS = 4
+private val FIRST_COLOURS = listOf("paper", "cream", "kraft", "ink", "red", "navy", "wall_light")
+
+/** The kind's best looks, each drawn with what the widget holds; the rest behind "More". */
 @Composable
 private fun LookRow(state: Widget, w: Float, h: Float, version: Int, onShape: (Shape) -> Unit) {
     SectionTitle("Look", note = state.shape.label)
     val k = 62f / max(w, h)
+    val all = state.kind.looks
+    var more by rememberSaveable { mutableStateOf(false) }
+    // A look further along is never hidden while it's the one chosen.
+    val open = more || all.indexOf(state.shape) >= FIRST_LOOKS
+    val shown = if (open) all else all.take(FIRST_LOOKS)
     LazyRow(contentPadding = PaddingValues(horizontal = 13.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        items(state.kind.looks, key = { it.name }) { s ->
+        items(shown, key = { it.name }) { s ->
             val on = s == state.shape
             Column(
                 Modifier.width(84.dp)
@@ -621,8 +751,24 @@ private fun LookRow(state: Widget, w: Float, h: Float, version: Int, onShape: (S
                 Text(s.label, fontSize = 12.sp, color = if (on) Ui.fg else Ui.faint, maxLines = 1)
             }
         }
+        if (!open && all.size > FIRST_LOOKS) item(key = "more") { MoreTile("+${all.size - FIRST_LOOKS}", 84.dp) { more = true } }
     }
     Spacer(Modifier.height(16.dp))
+}
+
+/** "+4 / More": opens the rest of a row. */
+@Composable
+private fun MoreTile(count: String, side: Dp, onClick: () -> Unit) {
+    Column(
+        Modifier.width(side).clickable(role = SemanticRole.Button, onClickLabel = "Show more") { onClick() },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(side).selectionRing(false), contentAlignment = Alignment.Center) {
+            Text(count, fontSize = 14.sp, color = Ui.dim, fontWeight = FontWeight.Medium)
+        }
+        Spacer(Modifier.height(4.dp))
+        Text("More", fontSize = 12.sp, color = Ui.faint, maxLines = 1)
+    }
 }
 
 /** The palettes as round swatches of their paper; the chosen one ringed in white. */
@@ -630,9 +776,13 @@ private fun LookRow(state: Widget, w: Float, h: Float, version: Int, onShape: (S
 private fun ColourRow(current: String, onPalette: (String) -> Unit) {
     val ctx = LocalContext.current
     val palettes = remember { Palettes.all(ctx) }
+    var more by rememberSaveable { mutableStateOf(false) }
+    // The chosen colour is never hidden behind "More".
+    val open = more || current !in FIRST_COLOURS
+    val shown = if (open) palettes else palettes.filter { it.id in FIRST_COLOURS }
     SectionTitle("Colour", note = palettes.firstOrNull { it.id == current }?.label)
     LazyRow(contentPadding = PaddingValues(horizontal = 10.dp)) {
-        items(palettes, key = { it.id }) { p ->
+        items(shown, key = { it.id }) { p ->
             val on = p.id == current
             Box(
                 Modifier.size(48.dp)
@@ -644,6 +794,17 @@ private fun ColourRow(current: String, onPalette: (String) -> Unit) {
                     Modifier.size(38.dp).border(1.5.dp, if (on) Ui.fg else Color.Transparent, CircleShape).padding(4.dp)
                         .clip(CircleShape).background(Color(p.paper)).border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape),
                 )
+            }
+        }
+        if (!open && palettes.size > shown.size) item(key = "more") {
+            Box(
+                Modifier.size(48.dp).clickable(role = SemanticRole.Button, onClickLabel = "More colours") { more = true },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier.size(30.dp).clip(CircleShape).background(Ui.card).border(1.dp, Ui.line2, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) { Text("+${palettes.size - shown.size}", fontSize = 11.sp, color = Ui.dim) }
             }
         }
     }
@@ -879,17 +1040,17 @@ private fun DatesSheet(state: Widget, resumes: Int, onState: (Widget) -> Unit, o
 
 /** How to add a widget where the launcher won't do it for the app. What was made here is kept for it. */
 @Composable
-private fun AddByHand(size: SizeClass, onDismiss: () -> Unit, onGoHome: () -> Unit) {
+private fun AddByHand(kind: Kind, onDismiss: () -> Unit, onGoHome: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Add it from your home screen") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Your launcher adds widgets itself:", color = Ui.dim)
+                Text("Add it from your home screen in three steps:", color = Ui.dim)
                 Text("1. Touch and hold an empty spot on your home screen.", color = Ui.fg)
-                Text("2. Tap Widgets.", color = Ui.fg)
-                Text("3. Find Diecut and drag “Diecut ${size.label.lowercase()}” onto the screen.", color = Ui.fg)
-                Text("It will offer the one you made here.", color = Ui.dim, fontSize = 13.sp)
+                Text("2. Tap Widgets, then find Diecut.", color = Ui.fg)
+                Text("3. Drag “Diecut ${kind.noun.lowercase()}” onto the screen.", color = Ui.fg)
+                Text("Your design is waiting there: it's the first thing it offers.", color = Ui.dim, fontSize = 13.sp)
             }
         },
         confirmButton = {

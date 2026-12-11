@@ -141,6 +141,33 @@ def preview_clock():
     save(img, "widget_preview_clock", w, h)
 
 
+def preview_note():
+    """A cream stamp with a typed note on it (Shape.STAMP, Kind.NOTE)."""
+    w, h = 300, 300
+    W, H = w * SS, h * SS
+    hole = max(2.6, min(4.2, 150 * 0.024)) * 2 * SS
+    mask = Image.new("L", (W, H), 255)
+    md = ImageDraw.Draw(mask)
+    for length, horizontal in ((W, True), (H, False)):
+        n = max(2, round(length / (hole * 3.6)))
+        for i in range(n + 1):
+            p = length * i / n
+            for edge in (0, H if horizontal else W):
+                cx, cy = (p, edge) if horizontal else (edge, p)
+                md.ellipse((cx - hole, cy - hole, cx + hole, cy + hole), fill=0)
+    img = Image.new("RGBA", (W, H), (243, 233, 210, 255))
+    d = ImageDraw.Draw(img)
+    try:
+        font = ImageFont.truetype("C:/Windows/Fonts/cour.ttf", int(W * 0.1))
+    except OSError:
+        font = ImageFont.load_default()
+    ink = (59, 47, 37, 255)
+    for i, line in enumerate(("Call Nani", "on Sunday.")):
+        d.text((W / 2, H * (0.43 + i * 0.15)), line, font=font, fill=ink, anchor="mm")
+    img.putalpha(mask)
+    save(img, "widget_preview_note", w, h)
+
+
 def preview_apps():
     """A cream ticket with four apps spread along it (Shape.TICKET in Shapes.kt)."""
     w, h = 600, 150
@@ -287,4 +314,5 @@ if __name__ == "__main__":
     preview_photo()
     preview_clock()
     preview_apps()
+    preview_note()
     print("ok")
