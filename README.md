@@ -11,69 +11,63 @@ A die cut is the printer's word for cutting paper into a shape.
 
 ![Diecut widgets on a home screen](docs/images/hero.png)
 
-## The widgets
+## What you can make
 
-A widget is a **design**: a card cut to a shape, with pieces on it (a photo, a clock, a
-date, a countdown, your apps, a few words). Pick one of the ready-made designs, in sets
-such as Post office, Darkroom and Café, or make your own.
+Open Diecut and pick a finished design. It opens on exactly that design and asks only for
+what it needs (your photos, your apps, a few words, your dates). Change its shape and
+colour if you like, tap **Add to home screen**, and Diecut tells you when it's there.
 
-The widget list has four sizes: **small** (2×2), **wide** (4×2), **large** (4×4) and
-**tall** (2×4). Add one from there and choose its design, or pick a design in the app's
-gallery and it is added to the home screen ready made.
+**For the people you love**
 
-The editor starts from a layout for the widget's size. Then each piece can be dragged,
-pinched to size, twisted, cut to a shape of its own (a photo in a circle on a stamp),
-swapped for another kind, or removed, and new pieces added. Pieces catch on the card's
-middle and margins. Fonts, colours and alignment are in the Style step, and every change
-can be undone.
+- **Photo stamp, polaroid, arch.** One photo, or up to twenty that take turns.
+- **Photo stack.** Your photos as a pile of cards: swipe up or down on the widget to go
+  through them.
+- **Slideshow.** Any photo widget can turn to the next photo every 5 seconds, 30 seconds
+  or minute. The launcher turns the pages while the widget is on screen, so it costs no
+  battery. Or a new photo on a tap, every hour, or every day.
+- **Collage.** Up to six photos laid on one widget at a slant, like prints on a table:
+  stamps, polaroids and framed prints overlapping. Arrange them with your fingers (drag,
+  turn, resize, bring to the top), or tap Shuffle. Photo widgets you already have can be
+  gathered into one.
+- **Birthday ticket.** Days to birthdays, anniversaries and any day that matters. On the
+  day, confetti falls across it and a tap opens a little celebration. A reminder comes
+  on the day, at the time you choose.
 
-### Photo
-One picture, or up to ten that take turns: on a tap, or every half hour, hour, six
-hours or day. Photos come through the system Photo Picker, so Diecut never asks to see
-your gallery. In a film strip, each frame shows the next photo along.
+**For a home screen that looks good**
 
-### Clock
-Live clocks in four digital styles, or analogue with hands drawn to match the shape.
-The system keeps them ticking, so they cost no battery.
+- **Clock face and digital clock.** The system keeps them ticking, so they cost no battery.
+- **Ticket dock.** Up to six favourite apps, a tap away, in colour or one colour.
+- **Note.** A few words to keep in sight.
 
-![Clocks in a circle, a squircle, a scallop and a stamp](docs/images/clocks.png)
-
-### Apps
-Up to eight apps, each a tap away. The shape grows with every app, like a dock, until
-it fills the widget. Resize the widget yourself and it fills the size you set instead.
-Icons can be shown in full colour or in one colour, like themed icons.
-
-![A ticket growing with its apps, a film strip and monochrome icons](docs/images/apps.png)
-
-### Dates
-A countdown to birthdays, anniversaries and any day that matters: "3 days to go". One
-widget can follow every date, or just the ones you pick. Dates on the same day are
-named together. On the day it says so, confetti falls across the widget, the message
-you saved ("ask about the new job") is there to remind you, and a tap opens a
-celebration with a way to send your wishes. Dates are added by hand, picked one contact
-at a time (no permission needed), or imported from all your contacts, and a reminder
-arrives at nine in the morning.
-
-![A dates widget counting down, and on the day](docs/images/dates.png)
-
-## Shapes
+## Shapes and colours
 
 ![Stamp, polaroid, frame, circle, squircle, ticket, scallop and arch](docs/images/shapes.png)
 
 Stamp, film strip, polaroid, frame, circle, squircle, ticket, scallop and arch, in nine
 colours (paper, cream, kraft, ink, post red, navy, sage, blush, mustard) or two taken from
-your wallpaper (Material You).
+your wallpaper. Where a shape cuts in, the wallpaper shows through.
 
 ## Install
 
 Diecut needs Android 12 or later. Download `diecut-v….apk` from the
 [latest release](../../releases/latest) and open it on your phone (allow your browser
 or file manager to install apps when asked). Each release installs over the last one
-without losing your widgets. Builds of work in progress are on the
-[Actions](../../actions/workflows/build.yml) page, as the `diecut-apk` artifact. For
-debugging there is also `diecut-debug-apk`, an unshrunk build signed with the same
-key, so it updates the same app, and `diecut-mapping`, which turns a release build's crash traces back
-into names.
+without losing your widgets.
+
+After that, Diecut tells you when a new version is out and updates itself: tap
+**Install**, and Android asks you to confirm (the first time, it also asks you to let
+Diecut install its updates). **Settings → Updates** checks now, or turns this off.
+
+Help with adding widgets, widgets that stop changing (battery savers), stacks and
+collages is in the app, under **Settings**.
+
+## Privacy
+
+Diecut has no account and no server. The photos you choose are copied into the app on
+your phone and never uploaded. Birthdays are read from your contacts only when you ask,
+and only names and dates are kept. The one thing Diecut sends: every few hours it asks
+GitHub whether a newer version is out, with nothing about you in the request (Settings →
+Updates turns it off). Uninstalling Diecut deletes everything it kept.
 
 ## How it works
 
@@ -90,14 +84,18 @@ comes through. What a bitmap can't do is laid over it in the `RemoteViews`:
   (Android 12+), so taps land where things are drawn.
 - **Confetti**: an animated vector in a `ProgressBar`, which the launcher keeps playing.
 
+- **Photo stacks and slideshows**: a `StackView` or `AdapterViewFlipper` whose cards
+  (one photo each, cut to the shape) come from a `RemoteViewsService`, so the launcher
+  does the swiping and the turning.
+- **Collages**: one bitmap again, each card drawn like a photo widget of its own and
+  laid on at its slant with a soft shadow. Widgets can't overlap on a home screen, so
+  the overlapping happens inside one.
+
 The editor's live preview uses the same drawing code as the widget. The code is
 Kotlin, with Jetpack Compose for the app's screens.
 
 Each widget is drawn once for every size the launcher shows it at (upright, on its
 side, on a folding phone's other screen), so a circle never turns into an oval.
-
-**Privacy.** Diecut has no internet access. Photos are copied into the app's own
-storage; contacts are read only when you import dates, and only on your phone.
 
 **A new phone.** Android's backup brings back each widget's settings and your dates,
 and the widgets keep them under their new ids. Moving phone to phone directly
@@ -108,7 +106,10 @@ didn't come back asks for one again.
 ## Building
 
 The APK is built by [GitHub Actions](.github/workflows/build.yml) on every pull
-request and push to `main`; no local Android toolchain is needed. Each build makes an
+request and push to `main`; no local Android toolchain is needed. Builds of work in
+progress are on the [Actions](../../actions/workflows/build.yml) page as the
+`diecut-apk` artifact; `diecut-debug-apk` is an unshrunk build signed with the same key,
+and `diecut-mapping` turns a release build's crash traces back into names. Each build makes an
 APK (to install) and an App Bundle (`.aab`, what Google Play takes), as the
 `diecut-apk` and `diecut-aab` artifacts. Pushing a `v*` tag attaches both to a
 release. The release key comes from the `DIECUT_KEYSTORE_B64` and

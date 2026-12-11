@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  A photo widget shown as a stack: each photo is a card (widget_card.xml) drawn
+  by PhotoCards, and the person swipes up or down through them. The padding
+  leaves room above for the cards behind to peek out (WidgetDraw.STACK_*).
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <StackView
+        android:id="@+id/stack"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:paddingStart="6dp"
+        android:paddingEnd="6dp"
+        android:paddingTop="18dp"
+        android:paddingBottom="2dp"
+        android:clipToPadding="false"
+        android:loopViews="true" />
+</FrameLayout>

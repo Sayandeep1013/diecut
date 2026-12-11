@@ -97,6 +97,22 @@ object Renderer {
         val pal = Palettes.resolve(ctx, w.palette)
         // Pictures that are gone (not restored onto a new phone, say) are passed over.
         val shown = Photos.present(ctx, w)
+        if (shown.kind == Kind.COLLAGE) {
+            // No paper of its own: the cards lie straight on the wallpaper.
+            if (shown.cards.isEmpty()) {
+                val r = RectF(wDp * 0.3f, hDp * 0.14f, wDp * 0.7f, hDp * 0.86f)
+                c.drawRoundRect(r, 6f, 6f, fill(mix(pal.paper, pal.ink, 0.06f)))
+                prompt(c, ctx.getString(R.string.common_add_photos), r, pal.ink)
+            } else {
+                Collage.draw(ctx, c, shown, wDp, hDp, u)
+            }
+            return Face(bmp, u, emptyList(), emptyList(), false, Taps.face(shown, shown.cards.size, 0, false))
+        }
+        // The swipe stack in the app's previews: the cards behind peek out above, as the launcher shows them.
+        if (preview && shown.kind == Kind.PHOTO && shown.change == Change.SWIPE && (shown.photos.size >= 2 || shown.sample)) {
+            stacked(ctx, c, shown, wDp, hDp, u)
+            return Face(bmp, u, emptyList(), emptyList(), false, Act.Editor(Start.NONE))
+        }
         val cut = shown.shape.cut(wDp, hDp, cells(shown, wDp, hDp))
         c.drawPath(cut.outline, fill(pal.paper))
         cut.band?.let { c.drawPath(it, fill(pal.ink)) }
@@ -129,8 +145,26 @@ object Renderer {
                 if (cut.frames != null) ground(c, cut, pal)
                 taps += apps(ctx, c, shown, cut, u, pal)
             }
+            Kind.COLLAGE -> {}
         }
         return Face(bmp, u, taps, lives, party, Taps.face(shown, shown.photos.size, taps.size, party))
+    }
+
+    /** A stack of [w]'s photos: the current one in front, the next two smaller and higher behind it. */
+    private fun stacked(ctx: Context, c: Canvas, w: Widget, wDp: Float, hDp: Float, u: Float) {
+        val cw = wDp * 0.86f
+        val ch = hDp * 0.84f
+        val top = hDp - ch - 2f
+        val count = if (w.sample) 3 else min(3, w.photos.size)
+        val dim = Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setScale(0.82f, 0.82f, 0.82f, 1f) }) }
+        val plain = Paint(Paint.FILTER_BITMAP_FLAG)
+        for (i in count - 1 downTo 0) {
+            val k = 1f - 0.07f * i
+            val card = w.copy(change = Change.TAP, photoIndex = (w.photoIndex + i).mod(max(1, if (w.sample) 3 else w.photos.size)))
+            val face = render(ctx, card, cw, ch, u, preview = true).bitmap
+            val dst = RectF((wDp - cw * k) / 2, top - i * hDp * 0.05f, (wDp + cw * k) / 2, top - i * hDp * 0.05f + ch * k)
+            c.drawBitmap(face, null, dst, if (i == 0) plain else dim)
+        }
     }
 
     /** [w]'s face drawn with its clocks in it: the app's previews. */
@@ -169,7 +203,7 @@ object Renderer {
             val frames = cut.frames
             if (frames == null) {
                 val win = cut.windowRect
-                crop(c, Samples.picture(0, (max(win.width(), win.height()) * u).roundToInt()), win, cut.window, pal)
+                crop(c, Samples.picture(w.photoIndex, (max(win.width(), win.height()) * u).roundToInt()), win, cut.window, pal)
             } else {
                 for ((i, f) in frames.withIndex()) {
                     crop(c, Samples.picture(i, (max(f.width(), f.height()) * u).roundToInt()), f, Path().apply { addRoundRect(f, 2f, 2f, Path.Direction.CW) }, pal)
@@ -179,7 +213,7 @@ object Renderer {
         }
         if (w.photos.isEmpty()) {
             c.drawPath(cut.window, fill(mix(pal.paper, pal.ink, 0.1f)))
-            prompt(c, "Add a photo", cut.safe, pal.ink)
+            prompt(c, ctx.getString(R.string.common_add_a_photo), cut.safe, pal.ink)
             return
         }
         val frames = cut.frames
@@ -343,7 +377,7 @@ object Renderer {
             Triple(flat, info.loadIcon(pm), info.loadLabel(pm).toString())
         }
         if (entries.isEmpty()) {
-            prompt(c, "Add apps", safe, pal.ink)
+            prompt(c, ctx.getString(R.string.common_add_apps), safe, pal.ink)
             return emptyList()
         }
         val frames = cut.frames
@@ -394,7 +428,7 @@ object Renderer {
         val r = RectF(box.left + m, box.top + m, box.right - m, box.bottom - m)
         val text = w.note.trim()
         if (text.isEmpty()) {
-            prompt(c, "Write a note", r, pal.ink)
+            prompt(c, ctx.getString(R.string.common_write_note), r, pal.ink)
             return
         }
         val face = w.font.typeface(ctx)
@@ -432,7 +466,7 @@ object Renderer {
     private fun dates(ctx: Context, c: Canvas, w: Widget, safe: RectF, pal: Palette): Boolean {
         val groups = Upcoming.groups(DayBook.forWidget(ctx, w), LocalDate.now(), 4)
         if (groups.isEmpty()) {
-            prompt(c, "Add a birthday", safe, pal.ink)
+            prompt(c, ctx.getString(R.string.widget_prompt_add_birthday), safe, pal.ink)
             return false
         }
         val g = groups[0]
@@ -440,8 +474,8 @@ object Renderer {
         val medium = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         val italic = Typeface.create(Typeface.SERIF, Typeface.ITALIC)
         val soft = pal.soft
-        val big = when (g.daysAway) { 0 -> "Today"; 1 -> "Tomorrow"; else -> "${g.daysAway}" }
-        val under = if (g.daysAway > 1) "days to go" else ""
+        val big = when (g.daysAway) { 0 -> ctx.getString(R.string.widget_today); 1 -> ctx.getString(R.string.widget_tomorrow); else -> "${g.daysAway}" }
+        val under = if (g.daysAway > 1) ctx.getString(R.string.widget_days_to_go) else ""
         val note = if (g.daysAway == 0) g.people.map { it.message.trim() }.filter { it.isNotEmpty() }.joinToString("\n") else ""
         val date = g.date.format(DateTimeFormatter.ofPattern("EEE d MMM"))
         val word = g.daysAway <= 1
@@ -453,7 +487,7 @@ object Renderer {
             stack(c, left, listOf(Line(big, bigSize, light, pal.accent), Line(under, small, medium, soft)), Layout.Alignment.ALIGN_CENTER)
             val right = RectF(left.right + safe.height() * 0.12f, safe.top, safe.right, safe.bottom)
             val after = groups.getOrNull(1)
-            val next = after?.let { "Then ${Upcoming.names(it.people.map { p -> p.name })} · ${away(it.daysAway)}" }
+            val next = after?.let { ctx.getString(R.string.widget_then, Upcoming.names(it.people.map { p -> p.name }), away(ctx, it.daysAway)) }
             stack(c, right, listOfNotNull(
                 Line(Upcoming.occasion(g.people), small * 1.3f, medium, pal.ink, 2),
                 Line(date, small, Typeface.DEFAULT, soft),
@@ -480,7 +514,7 @@ object Renderer {
             var y = main.bottom + small * 0.5f
             c.drawLine(safe.left + small, y, safe.right - small, y, pen)
             for (r in rest) {
-                val whenText = away(r.daysAway)
+                val whenText = away(ctx, r.daysAway)
                 val row = RectF(safe.left + small, y, safe.right - small, y + rowH)
                 val whenW = TextPaint().apply { textSize = small; typeface = Typeface.DEFAULT }.measureText(whenText) + small
                 stack(c, RectF(row.left, row.top, row.right - whenW, row.bottom), listOf(Line(Upcoming.names(r.people.map { it.name }), small, medium, pal.ink)), Layout.Alignment.ALIGN_NORMAL)
@@ -491,7 +525,7 @@ object Renderer {
         return g.daysAway == 0
     }
 
-    private fun away(days: Int) = if (days == 1) "tomorrow" else "$days days"
+    private fun away(ctx: Context, days: Int) = if (days == 1) ctx.getString(R.string.widget_tomorrow_lower) else ctx.getString(R.string.widget_days_away, days)
 
     /** The size [s] would be in [face] to be [width] wide. */
     private fun fitSize(s: String, face: Typeface, width: Float): Float {

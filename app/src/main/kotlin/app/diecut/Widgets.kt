@@ -18,6 +18,7 @@ import android.util.SizeF
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
+import android.widget.RemoteViewsService
 import java.time.LocalDate
 import kotlin.math.min
 
@@ -53,6 +54,7 @@ class ClockWidget : DiecutWidget()
 class CountdownWidget : DiecutWidget()
 class NoteWidget : DiecutWidget()
 class AppsWidget : DiecutWidget()
+class CollageWidget : DiecutWidget()
 
 // Diecut 1.1's widgets, by size: hidden from the picker, kept for the ones already placed.
 class SmallWidget : DiecutWidget()
@@ -104,6 +106,7 @@ object WidgetDraw {
         Kind.COUNTDOWN to CountdownWidget::class.java,
         Kind.NOTE to NoteWidget::class.java,
         Kind.APPS to AppsWidget::class.java,
+        Kind.COLLAGE to CollageWidget::class.java,
     )
 
     /** Diecut 1.1's widgets, by size: no longer in the picker. */
@@ -168,6 +171,13 @@ object WidgetDraw {
      */
     fun draw(ctx: Context, mgr: AppWidgetManager, id: Int) {
         val w = Photos.present(ctx, Store.widget(ctx, id))
+        // A stack to swipe, or a slideshow: cards the launcher holds and turns, each drawn on its own.
+        if (cardsShown(w)) {
+            mgr.updateAppWidget(id, cardViews(ctx, id, w))
+            @Suppress("DEPRECATION")
+            mgr.notifyAppWidgetViewDataChanged(id, if (w.change == Change.SWIPE) R.id.stack else R.id.flipper)
+            return
+        }
         val sizes = sizes(ctx, id)
         val dm = ctx.resources.displayMetrics
         val u = Sizes.scale(sizes, dm.density, Renderer.MOST_SCALE, Renderer.MAX_PIXELS, Sizes.budget(dm.widthPixels, dm.heightPixels))
@@ -177,6 +187,40 @@ object WidgetDraw {
             RemoteViews(sizes.associate { (wDp, hDp) -> SizeF(wDp, hDp) to views(ctx, id, w, wDp, hDp, u) })
         }
         mgr.updateAppWidget(id, views)
+    }
+
+    /** Whether [w] is shown as a stack or a slideshow of cards (it has photos to turn through). */
+    fun cardsShown(w: Widget): Boolean = w.kind == Kind.PHOTO && w.change.cards && w.photos.size >= 2
+
+    /** The stack's cards leave room above for the ones behind to peek out; a slideshow's fill the widget. */
+    fun cardSize(ctx: Context, id: Int, w: Widget): Pair<Float, Float> {
+        val (wDp, hDp) = size(ctx, id)
+        return if (w.change == Change.SWIPE) (wDp - STACK_SIDE * 2) to (hDp - STACK_TOP - STACK_BOTTOM) else wDp to hDp
+    }
+
+    const val STACK_SIDE = 6f
+    const val STACK_TOP = 18f
+    const val STACK_BOTTOM = 2f
+
+    /** The stack (swiped up or down) or slideshow (turned every few seconds); tapping a card opens the editor. */
+    @Suppress("DEPRECATION")
+    private fun cardViews(ctx: Context, id: Int, w: Widget): RemoteViews {
+        val stack = w.change == Change.SWIPE
+        val list = if (stack) R.id.stack else R.id.flipper
+        val views = RemoteViews(ctx.packageName, if (stack) R.layout.widget_stack else R.layout.widget_flipper)
+        val adapter = Intent(ctx, PhotoCards::class.java)
+            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+            // Each widget gets its own cards.
+            .setData(Uri.parse("diecut://cards/$id/${w.change.name}"))
+        views.setRemoteAdapter(list, adapter)
+        if (!stack) views.setInt(R.id.flipper, "setFlipInterval", w.change.seconds * 1000)
+        val open = PendingIntent.getActivity(
+            ctx, id * 32 + 17, editorIntent(ctx, id),
+            PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        views.setPendingIntentTemplate(list, open)
+        views.setContentDescription(list, describe(ctx, w))
+        return views
     }
 
     /** What [w] looks like as a widget of [cls], before it has an id: the launcher's add dialog and picker. */
@@ -208,7 +252,7 @@ object WidgetDraw {
                 } else {
                     place(views, view, tap.rect)
                     views.setOnClickPendingIntent(view, pending(ctx, id, i, tap.act))
-                    views.setContentDescription(view, tap.label.ifBlank { "Open" })
+                    views.setContentDescription(view, tap.label.ifBlank { ctx.getString(R.string.widget_tap) })
                 }
             }
         } catch (e: Exception) {
@@ -253,26 +297,32 @@ object WidgetDraw {
     /** What a widget shows and what tapping it does, for TalkBack. */
     fun describe(ctx: Context, w: Widget): String = when (w.kind) {
         Kind.PHOTO -> when {
-            w.photos.isEmpty() -> "Photo widget, no photo yet. Opens Diecut to add one"
-            w.photos.size == 1 -> "Photo widget. Opens Diecut to edit it"
-            w.change == Change.TAP -> "Photo widget, ${w.photos.size} photos. Tap for the next one"
-            else -> "Photo widget, ${w.photos.size} photos, a new one ${if (w.change == Change.HOUR) "every hour" else "every day"}. Opens Diecut to edit it"
+            w.photos.isEmpty() -> ctx.getString(R.string.widget_talkback_photo_empty)
+            w.photos.size == 1 -> ctx.getString(R.string.widget_talkback_photo_one)
+            w.change == Change.TAP -> ctx.getString(R.string.widget_talkback_photo_tap, w.photos.size)
+            w.change == Change.SWIPE -> ctx.getString(R.string.widget_talkback_photo_swipe, w.photos.size)
+            w.change.seconds > 0 -> ctx.getString(R.string.widget_talkback_photo_slideshow, w.photos.size, w.change.label)
+            else -> ctx.getString(
+                R.string.widget_talkback_photo_timed, w.photos.size,
+                if (w.change == Change.HOUR) ctx.getString(R.string.widget_talkback_every_hour) else ctx.getString(R.string.widget_talkback_every_day),
+            )
         }
-        Kind.CLOCK -> "Clock. Opens your alarms"
+        Kind.COLLAGE -> if (w.cards.isEmpty()) ctx.getString(R.string.widget_talkback_collage_empty) else ctx.resources.getQuantityString(R.plurals.widget_talkback_collage, w.cards.size, w.cards.size)
+        Kind.CLOCK -> ctx.getString(R.string.widget_talkback_clock)
         Kind.COUNTDOWN -> {
             val g = Upcoming.groups(DayBook.forWidget(ctx, w), LocalDate.now(), 1).firstOrNull()
             when {
-                g == null -> "Countdown, no birthdays yet. Opens Diecut to add one"
-                g.daysAway == 0 -> "Today is ${Upcoming.occasion(g.people)}. Opens the celebration"
-                g.daysAway == 1 -> "${Upcoming.occasion(g.people)} is tomorrow. Opens Diecut to choose the dates"
-                else -> "${Upcoming.occasion(g.people)} in ${g.daysAway} days. Opens Diecut to choose the dates"
+                g == null -> ctx.getString(R.string.widget_talkback_countdown_empty)
+                g.daysAway == 0 -> ctx.getString(R.string.widget_talkback_countdown_today, Upcoming.occasion(g.people))
+                g.daysAway == 1 -> ctx.getString(R.string.widget_talkback_countdown_tomorrow, Upcoming.occasion(g.people))
+                else -> ctx.getString(R.string.widget_talkback_countdown_days, Upcoming.occasion(g.people), g.daysAway)
             }
         }
-        Kind.NOTE -> if (w.note.isBlank()) "Note, empty. Opens Diecut to write it" else "Note: ${w.note.trim()}. Opens Diecut to edit it"
+        Kind.NOTE -> if (w.note.isBlank()) ctx.getString(R.string.widget_talkback_note_empty) else ctx.getString(R.string.widget_talkback_note, w.note.trim())
         Kind.APPS -> if (w.apps.isEmpty()) {
-            "Apps widget, no apps yet. Opens Diecut to choose them"
+            ctx.getString(R.string.widget_talkback_apps_empty)
         } else {
-            "Apps: ${w.apps.take(Widget.MAX_APPS).joinToString(", ") { Apps.label(ctx, it) }}. Tap one to open it"
+            ctx.getString(R.string.widget_talkback_apps, w.apps.take(Widget.MAX_APPS).joinToString(", ") { Apps.label(ctx, it) })
         }
     }
 
@@ -383,4 +433,49 @@ object WidgetDraw {
         val name = AppWidgetManager.getInstance(ctx).getAppWidgetInfo(id)?.provider?.className ?: return null
         return kinds.entries.firstOrNull { it.value.name == name }?.key
     }
+}
+
+/** The cards of a photo stack or slideshow, one photo each, drawn as the launcher asks for them. */
+class PhotoCards : RemoteViewsService() {
+    override fun onGetViewFactory(intent: Intent): RemoteViewsFactory =
+        CardFactory(applicationContext, intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID))
+}
+
+private class CardFactory(private val ctx: Context, private val id: Int) : RemoteViewsService.RemoteViewsFactory {
+    private var w = Widget(Kind.PHOTO)
+    private var size = 150f to 150f
+
+    override fun onCreate() {}
+
+    override fun onDataSetChanged() {
+        w = Photos.present(ctx, Store.widget(ctx, id))
+        size = WidgetDraw.cardSize(ctx, id, w)
+    }
+
+    override fun onDestroy() {}
+
+    override fun getCount(): Int = if (w.kind == Kind.PHOTO) w.photos.size else 0
+
+    override fun getViewAt(position: Int): RemoteViews {
+        val v = RemoteViews(ctx.packageName, R.layout.widget_card)
+        try {
+            val dm = ctx.resources.displayMetrics
+            val u = Sizes.scale(listOf(size), dm.density, Renderer.MOST_SCALE, Renderer.MAX_PIXELS, Sizes.budget(dm.widthPixels, dm.heightPixels))
+            val card = w.copy(change = Change.TAP, photoIndex = position)
+            v.setImageViewBitmap(R.id.card, Renderer.picture(ctx, card, size.first, size.second, u))
+        } catch (e: Exception) {
+            // A card that can't be drawn stays empty; the others still turn.
+        }
+        v.setOnClickFillInIntent(R.id.card, Intent())
+        v.setContentDescription(R.id.card, ctx.getString(R.string.widget_talkback_card, position + 1, getCount()))
+        return v
+    }
+
+    override fun getLoadingView(): RemoteViews? = null
+
+    override fun getViewTypeCount(): Int = 1
+
+    override fun getItemId(position: Int): Long = position.toLong()
+
+    override fun hasStableIds(): Boolean = false
 }

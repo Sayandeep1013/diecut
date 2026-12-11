@@ -86,6 +86,7 @@ object Taps {
         Kind.COUNTDOWN -> if (today) Act.Celebrate else Act.Editor(Start.DATES)
         Kind.NOTE -> Act.Editor(Start.NOTE)
         Kind.APPS -> if (apps == 0) Act.Editor(Start.APPS) else Act.Editor(Start.NONE)
+        Kind.COLLAGE -> if (photos == 0) Act.Editor(Start.PHOTOS) else Act.Editor(Start.NONE)
     }
 }
 

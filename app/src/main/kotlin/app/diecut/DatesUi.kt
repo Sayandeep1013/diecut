@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -87,10 +88,10 @@ class DatesActivity : ComponentActivity() {
         setContent {
             DiecutTheme {
                 Column(Modifier.fillMaxSize().background(Ui.bg).systemBarsPadding()) {
-                    TopBar("Birthdays and special days", onBack = { finish() })
+                    TopBar(stringResource(R.string.dates_title), onBack = { finish() })
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
                         Text(
-                            "Birthdays, anniversaries and special days, with a message for each. Countdowns on your widgets follow them.",
+                            stringResource(R.string.dates_intro),
                             fontSize = 14.sp, lineHeight = 21.sp, color = Ui.dim,
                         )
                         Spacer(Modifier.height(16.dp))
@@ -123,7 +124,8 @@ fun DatesManager(selected: List<String>?, onToggle: ((String) -> Unit)?, onChang
         val fresh = picked.days.filter { d -> have.none { it.source == d.source } }
         val now = LocalDate.now()
         when {
-            picked.days.isEmpty() -> editing = Day(DayBook.newId(), picked.name, now.monthValue, now.dayOfMonth)
+            // Month and day 0: not chosen yet (the dialog asks for them).
+            picked.days.isEmpty() -> editing = Day(DayBook.newId(), picked.name, 0, 0)
             // Already in the book: open it as it is.
             fresh.isEmpty() -> editing = have.first { it.source == picked.days[0].source }
             fresh.size == 1 -> editing = fresh[0]
@@ -131,28 +133,49 @@ fun DatesManager(selected: List<String>?, onToggle: ((String) -> Unit)?, onChang
         }
     }
     val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    var askNotify by remember { mutableStateOf(false) }
     fun changed() {
         days = DayBook.all(ctx)
         onChanged()
         DayAlarms.schedule(ctx)
-        // The morning reminder needs notifications: asked once, when there is first something to remind of.
+        // The reminder needs notifications: offered once, when there is first something to remind of, and said why first.
         val asked = ctx.getSharedPreferences("ui", Context.MODE_PRIVATE)
-        if (days.isNotEmpty() && !asked.getBoolean("askedNotify", false) &&
+        if (days.isNotEmpty() && Reminders.on(ctx) && !asked.getBoolean("askedNotify", false) &&
             ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
         ) {
             asked.edit().putBoolean("askedNotify", true).apply()
-            notify.launch(Manifest.permission.POST_NOTIFICATIONS)
+            askNotify = true
         }
+    }
+    if (askNotify) {
+        AlertDialog(
+            onDismissRequest = { askNotify = false },
+            title = { Text(stringResource(R.string.dates_remind_title)) },
+            text = {
+                Text(
+                    stringResource(R.string.dates_remind_body, Reminders.label(ctx)),
+                    color = Ui.dim,
+                )
+            },
+            confirmButton = {
+                TextLink(stringResource(R.string.dates_remind_yes), onClick = {
+                    askNotify = false
+                    notify.launch(Manifest.permission.POST_NOTIFICATIONS)
+                })
+            },
+            dismissButton = { TextLink(stringResource(R.string.common_not_now), onClick = { askNotify = false }, color = Ui.dim) },
+            containerColor = Ui.muted,
+        )
     }
 
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        PrimaryButton("Add a date", onClick = { editing = Day(DayBook.newId(), "", LocalDate.now().monthValue, LocalDate.now().dayOfMonth) })
-        OutlineButton("Pick a contact", onClick = { pickContact.launch(null) })
-        OutlineButton("Import from contacts", onClick = { importing = true })
+        PrimaryButton(stringResource(R.string.dates_add_a_date), onClick = { editing = Day(DayBook.newId(), "", 0, 0) })
+        OutlineButton(stringResource(R.string.dates_pick_contact), onClick = { pickContact.launch(null) })
+        OutlineButton(stringResource(R.string.dates_import), onClick = { importing = true })
     }
     Spacer(Modifier.height(16.dp))
     if (days.isEmpty()) {
-        Text("No dates yet. Import birthdays from your contacts, or add one.", fontSize = 14.sp, color = Ui.faint)
+        Text(stringResource(R.string.dates_empty), fontSize = 14.sp, color = Ui.faint)
     } else {
         val today = LocalDate.now()
         val shape = RoundedCornerShape(14.dp)
@@ -162,7 +185,7 @@ fun DatesManager(selected: List<String>?, onToggle: ((String) -> Unit)?, onChang
                 val next = Upcoming.next(d, today)
                 val away = java.time.temporal.ChronoUnit.DAYS.between(today, next).toInt()
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(role = SemanticRole.Button, onClickLabel = "Edit") { editing = d }
+                    Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(role = SemanticRole.Button, onClickLabel = stringResource(R.string.common_edit)) { editing = d }
                         .padding(start = if (selected != null) 4.dp else 14.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -176,7 +199,7 @@ fun DatesManager(selected: List<String>?, onToggle: ((String) -> Unit)?, onChang
                             fontSize = 12.5.sp, color = Ui.faint,
                         )
                         if (d.message.isNotBlank()) {
-                            Text("“${d.message}”", fontSize = 12.5.sp, color = Ui.dim, fontStyle = FontStyle.Italic, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(stringResource(R.string.dates_quoted, d.message), fontSize = 12.5.sp, color = Ui.dim, fontStyle = FontStyle.Italic, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     Chevron()
@@ -211,7 +234,7 @@ fun DatesManager(selected: List<String>?, onToggle: ((String) -> Unit)?, onChang
         }
     }
     choosing?.let { picked ->
-        ChooseDialog("Dates for ${picked.name}", picked.days, onDismiss = { choosing = null }) { chosen ->
+        ChooseDialog(stringResource(R.string.dates_for, picked.name), picked.days, onDismiss = { choosing = null }) { chosen ->
             DayBook.save(ctx, DayBook.all(ctx) + chosen)
             choosing = null
             changed()
@@ -224,22 +247,28 @@ fun DatesManager(selected: List<String>?, onToggle: ((String) -> Unit)?, onChang
 private fun DayDialog(day: Day, isNew: Boolean, onDismiss: () -> Unit, onSave: (Day) -> Unit, onDelete: () -> Unit) {
     var name by remember { mutableStateOf(day.name) }
     var kind by remember { mutableStateOf(day.kind) }
+    // A new date starts with none chosen (0), so today is never saved by mistake.
     var month by remember { mutableStateOf(day.month) }
     var dayOf by remember { mutableStateOf(day.day) }
+    val dated = month in 1..12 && dayOf in 1..31
     var message by remember { mutableStateOf(day.message) }
     var picking by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (isNew) "Add a date" else "Change this date") },
+        title = { Text(if (isNew) stringResource(R.string.dates_add_a_date) else stringResource(R.string.dates_change_this_date)) },
         confirmButton = {
-            TextLink("Save", onClick = {
-                if (name.isNotBlank()) onSave(day.copy(name = name.trim(), kind = kind, month = month, day = dayOf, message = message.trim()))
-            }, color = if (name.isNotBlank()) Ui.fg else Ui.faint)
+            TextLink(stringResource(R.string.common_save), onClick = {
+                when {
+                    name.isBlank() -> {}
+                    !dated -> picking = true
+                    else -> onSave(day.copy(name = name.trim(), kind = kind, month = month, day = dayOf, message = message.trim()))
+                }
+            }, color = if (name.isNotBlank() && dated) Ui.fg else Ui.faint)
         },
         dismissButton = {
             Row {
-                if (!isNew) TextLink("Delete", onClick = onDelete, color = Ui.danger)
-                TextLink("Cancel", onClick = onDismiss, color = Ui.dim)
+                if (!isNew) TextLink(stringResource(R.string.common_delete), onClick = onDelete, color = Ui.danger)
+                TextLink(stringResource(R.string.common_cancel), onClick = onDismiss, color = Ui.dim)
             }
         },
         containerColor = Ui.muted,
@@ -247,18 +276,18 @@ private fun DayDialog(day: Day, isNew: Boolean, onDismiss: () -> Unit, onSave: (
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     name, { name = it },
-                    label = { Text(if (kind == Day.Kind.SPECIAL) "What is it" else "Name") },
+                    label = { Text(if (kind == Day.Kind.SPECIAL) stringResource(R.string.dates_what_is_it) else stringResource(R.string.dates_name)) },
                     singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp),
                 )
                 Segmented(Day.Kind.entries, kind, { it.label }, Modifier.fillMaxWidth(), fill = true) { kind = it }
                 OutlineButton(
-                    LocalDate.of(2024, month, dayOf).format(DateTimeFormatter.ofPattern("d MMMM")),
+                    if (dated) LocalDate.of(2024, month, dayOf).format(DateTimeFormatter.ofPattern("d MMMM")) else stringResource(R.string.dates_choose_date),
                     onClick = { picking = true }, modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     message, { message = it },
-                    label = { Text("Message for the day (optional)") },
-                    placeholder = { Text("Something to say or remember", color = Ui.faint) },
+                    label = { Text(stringResource(R.string.dates_message_label)) },
+                    placeholder = { Text(stringResource(R.string.dates_message_placeholder), color = Ui.faint) },
                     minLines = 2, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp),
                 )
             }
@@ -267,11 +296,14 @@ private fun DayDialog(day: Day, isNew: Boolean, onDismiss: () -> Unit, onSave: (
     if (picking) {
         // The year is not kept: the date comes round every year.
         val year = if (month == 2 && dayOf == 29) 2028 else LocalDate.now().year
-        val state = rememberDatePickerState(initialSelectedDateMillis = LocalDate.of(year, month, dayOf).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
+        // Not chosen yet: the picker opens on this month with nothing selected.
+        val state = rememberDatePickerState(
+            initialSelectedDateMillis = if (dated) LocalDate.of(year, month, dayOf).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() else null,
+        )
         DatePickerDialog(
             onDismissRequest = { picking = false },
             confirmButton = {
-                TextLink("OK", onClick = {
+                TextLink(stringResource(R.string.common_ok), onClick = {
                     state.selectedDateMillis?.let {
                         val d = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
                         month = d.monthValue
@@ -280,7 +312,7 @@ private fun DayDialog(day: Day, isNew: Boolean, onDismiss: () -> Unit, onSave: (
                     picking = false
                 })
             },
-            dismissButton = { TextLink("Cancel", onClick = { picking = false }, color = Ui.dim) },
+            dismissButton = { TextLink(stringResource(R.string.common_cancel), onClick = { picking = false }, color = Ui.dim) },
         ) { DatePicker(state, showModeToggle = false) }
     }
 }
@@ -303,32 +335,32 @@ private fun ImportDialog(onDismiss: () -> Unit, onPickOne: () -> Unit, onImport:
     if (!allowed) {
         AlertDialog(
             onDismissRequest = onDismiss,
-            title = { Text(if (blocked) "Contacts are turned off" else "Import from contacts") },
+            title = { Text(if (blocked) stringResource(R.string.dates_contacts_off) else stringResource(R.string.dates_import)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (blocked) {
-                        Text("Diecut isn't allowed to read your contacts. You can allow it in Settings, under Permissions, or pick one contact at a time.", color = Ui.dim)
+                        Text(stringResource(R.string.dates_contacts_blocked), color = Ui.dim)
                     } else {
-                        Text("Diecut can find the birthdays and anniversaries saved in your contacts. Google Contacts keeps them there.", color = Ui.dim)
-                        Text("To do that, Android will ask to let Diecut read your contacts. Diecut uses only each contact's name and those dates. It reads them on this phone when you import, and sends nothing anywhere.", color = Ui.dim)
-                        Text("Or pick one contact at a time, without giving access to all of them.", color = Ui.faint, fontSize = 13.sp)
+                        Text(stringResource(R.string.dates_import_what), color = Ui.dim)
+                        Text(stringResource(R.string.dates_import_how), color = Ui.dim)
+                        Text(stringResource(R.string.dates_import_one), color = Ui.faint, fontSize = 13.sp)
                     }
                 }
             },
             confirmButton = {
-                if (blocked) TextLink("Settings", onClick = {
+                if (blocked) TextLink(stringResource(R.string.common_settings), onClick = {
                     onDismiss()
                     ctx.startActivity(
                         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", ctx.packageName, null))
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                     )
                 })
-                else TextLink("Continue", onClick = { ask.launch(Manifest.permission.READ_CONTACTS) })
+                else TextLink(stringResource(R.string.common_continue), onClick = { ask.launch(Manifest.permission.READ_CONTACTS) })
             },
             dismissButton = {
                 Row {
-                    TextLink("Pick one", onClick = onPickOne, color = Ui.dim)
-                    TextLink("Not now", onClick = onDismiss, color = Ui.dim)
+                    TextLink(stringResource(R.string.dates_pick_one), onClick = onPickOne, color = Ui.dim)
+                    TextLink(stringResource(R.string.common_not_now), onClick = onDismiss, color = Ui.dim)
                 }
             },
             containerColor = Ui.muted,
@@ -340,14 +372,14 @@ private fun ImportDialog(onDismiss: () -> Unit, onPickOne: () -> Unit, onImport:
     if (found.isEmpty()) {
         AlertDialog(
             onDismissRequest = onDismiss,
-            title = { Text("Import from contacts") },
-            text = { Text("No new birthdays or anniversaries in your contacts.", color = Ui.dim) },
-            confirmButton = { TextLink("OK", onClick = onDismiss) },
+            title = { Text(stringResource(R.string.dates_import)) },
+            text = { Text(stringResource(R.string.dates_import_none), color = Ui.dim) },
+            confirmButton = { TextLink(stringResource(R.string.common_ok), onClick = onDismiss) },
             containerColor = Ui.muted,
         )
         return
     }
-    ChooseDialog("Import from contacts", found, onDismiss, onImport)
+    ChooseDialog(stringResource(R.string.dates_import), found, onDismiss, onImport)
 }
 
 /** A list of [found] dates, all ticked, to add the ones still ticked. */
@@ -358,9 +390,9 @@ private fun ChooseDialog(title: String, found: List<Day>, onDismiss: () -> Unit,
         onDismissRequest = onDismiss,
         title = { Text(title) },
         confirmButton = {
-            TextLink("Add ${picked.size}", onClick = { if (picked.isNotEmpty()) onAdd(found.filter { it.id in picked }) }, color = if (picked.isEmpty()) Ui.faint else Ui.fg)
+            TextLink(stringResource(R.string.dates_add_n, picked.size), onClick = { if (picked.isNotEmpty()) onAdd(found.filter { it.id in picked }) }, color = if (picked.isEmpty()) Ui.faint else Ui.fg)
         },
-        dismissButton = { TextLink("Cancel", onClick = onDismiss, color = Ui.dim) },
+        dismissButton = { TextLink(stringResource(R.string.common_cancel), onClick = onDismiss, color = Ui.dim) },
         containerColor = Ui.muted,
         text = {
             LazyColumn(Modifier.heightIn(max = 420.dp)) {
@@ -429,9 +461,9 @@ private fun Celebrate(people: List<Day>, onDone: () -> Unit) {
             Text("🎉", fontSize = 72.sp)
             Spacer(Modifier.height(12.dp))
             if (people.isEmpty()) {
-                Text("No one's day today.", color = Color.White, style = MaterialTheme.typography.headlineSmall)
+                Text(stringResource(R.string.dates_no_one_today), color = Color.White, style = MaterialTheme.typography.headlineSmall)
             } else {
-                Text("Today is", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.dates_today_is), color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.titleMedium)
                 Text(Upcoming.occasion(people), color = Color.White, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(20.dp))
                 for (d in people) {
@@ -441,16 +473,16 @@ private fun Celebrate(people: List<Day>, onDone: () -> Unit) {
                             Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(shape).background(Ui.card.copy(alpha = 0.85f))
                                 .border(1.dp, Color.White.copy(alpha = 0.12f), shape).padding(16.dp),
                         ) {
-                            Text("Remember, for ${d.name}", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Ui.dim)
+                            Text(stringResource(R.string.dates_remember_for, d.name), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Ui.dim)
                             Spacer(Modifier.height(4.dp))
                             Text(d.message, fontSize = 16.sp, fontStyle = FontStyle.Italic, color = Ui.fg)
                         }
                     }
-                    PrimaryButton("Wish ${d.name}", onClick = { wish(ctx, d) }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+                    PrimaryButton(stringResource(R.string.dates_wish, d.name), onClick = { wish(ctx, d) }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
                 }
             }
             Spacer(Modifier.height(12.dp))
-            TextLink("Done", onClick = onDone, color = Color.White)
+            TextLink(stringResource(R.string.common_done), onClick = onDone, color = Color.White)
         }
     }
 }
@@ -458,10 +490,10 @@ private fun Celebrate(people: List<Day>, onDone: () -> Unit) {
 /** A greeting, ready to send in any app. */
 private fun wish(ctx: Context, d: Day) {
     val text = when (d.kind) {
-        Day.Kind.BIRTHDAY -> "Happy birthday, ${d.name}! 🎂"
-        Day.Kind.ANNIVERSARY -> "Happy anniversary, ${d.name}! 💐"
-        Day.Kind.SPECIAL -> "Thinking of you today: ${d.name} 🎉"
+        Day.Kind.BIRTHDAY -> ctx.getString(R.string.dates_wish_birthday, d.name)
+        Day.Kind.ANNIVERSARY -> ctx.getString(R.string.dates_wish_anniversary, d.name)
+        Day.Kind.SPECIAL -> ctx.getString(R.string.dates_wish_special, d.name)
     }
     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-    ctx.startActivity(Intent.createChooser(send, "Wish ${d.name}").apply { if (ctx !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
+    ctx.startActivity(Intent.createChooser(send, ctx.getString(R.string.dates_wish, d.name)).apply { if (ctx !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
 }

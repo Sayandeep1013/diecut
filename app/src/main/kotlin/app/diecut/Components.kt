@@ -46,11 +46,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -64,8 +68,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 import androidx.compose.ui.semantics.Role as SemanticRole
 
 // ---------- Buttons ----------
@@ -117,10 +124,11 @@ fun TextLink(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, c
 /** A back arrow in a small bordered square, with a full-size touch target. */
 @Composable
 fun BackButton(onClick: () -> Unit) {
+    val back = stringResource(R.string.common_back)
     Box(
         Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
             .clickable(role = SemanticRole.Button, onClick = onClick)
-            .semantics { contentDescription = "Back" },
+            .semantics { contentDescription = back },
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -133,6 +141,45 @@ fun BackButton(onClick: () -> Unit) {
                 drawLine(Ui.fg, Offset(s * 0.85f, s / 2), Offset(s * 0.15f, s / 2), w, StrokeCap.Round)
                 drawLine(Ui.fg, Offset(s * 0.15f, s / 2), Offset(s * 0.45f, s * 0.2f), w, StrokeCap.Round)
                 drawLine(Ui.fg, Offset(s * 0.15f, s / 2), Offset(s * 0.45f, s * 0.8f), w, StrokeCap.Round)
+            }
+        }
+    }
+}
+
+/** A gear in the same small bordered square as [BackButton], with a full-size touch target. */
+@Composable
+fun SettingsButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val label = stringResource(R.string.common_settings)
+    Box(
+        modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
+            .clickable(role = SemanticRole.Button, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(Ui.card).border(1.dp, Ui.line, RoundedCornerShape(10.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.size(18.dp)) {
+                val c = size.width / 2
+                val outer = size.width * 0.47f
+                val root = size.width * 0.35f
+                val teeth = 8
+                val step = 2 * PI / teeth
+                val gear = Path()
+                fun at(r: Float, a: Double) = Offset(c + r * cos(a).toFloat(), c + r * sin(a).toFloat())
+                for (k in 0 until teeth) {
+                    val mid = k * step - PI / 2
+                    val pts = listOf(
+                        at(root, mid - step * 0.36), at(outer, mid - step * 0.2),
+                        at(outer, mid + step * 0.2), at(root, mid + step * 0.36),
+                    ) + (1..3).map { at(root, mid + step * (0.36 + 0.28 * it / 4)) }
+                    pts.forEachIndexed { i, p -> if (k == 0 && i == 0) gear.moveTo(p.x, p.y) else gear.lineTo(p.x, p.y) }
+                }
+                gear.close()
+                val line = Stroke(width = 1.5.dp.toPx(), join = StrokeJoin.Round)
+                drawPath(gear, Ui.fg, style = line)
+                drawCircle(Ui.fg, size.width * 0.14f, Offset(c, c), style = line)
             }
         }
     }
@@ -393,7 +440,8 @@ fun WidgetPicture(w: Widget?, wDp: Float, hDp: Float, scale: Float, modifier: Mo
 
 /** "A photo, stamp, paper": what a widget is, for TalkBack. */
 fun describe(ctx: Context, w: Widget): String =
-    "${w.kind.label}, ${w.shape.label.lowercase()}, ${Palettes.resolve(ctx, w.palette).label.lowercase()}"
+    if (w.kind == Kind.COLLAGE) ctx.resources.getQuantityString(R.plurals.common_describe_collage, w.cards.size, w.cards.size, Palettes.resolve(ctx, w.palette).label.lowercase())
+    else "${w.kind.label}, ${w.shape.label.lowercase()}, ${Palettes.resolve(ctx, w.palette).label.lowercase()}"
 
 /** The kind's one-word name: "Photo", "Clock". */
 val Kind.noun: String
@@ -403,6 +451,7 @@ val Kind.noun: String
         Kind.COUNTDOWN -> "Countdown"
         Kind.NOTE -> "Note"
         Kind.APPS -> "Apps"
+        Kind.COLLAGE -> "Collage"
     }
 
 /** A widget's state kept across rotation and process death, as its own JSON. */
@@ -449,7 +498,7 @@ private fun StarterTile(s: Starter, w: Widget, wall: Brush, modifier: Modifier, 
     val k = min(124f / size.w, 88f / size.h)
     Column(
         modifier.clip(shape).background(Ui.card).border(1.dp, Ui.line, shape)
-            .clickable(role = SemanticRole.Button, onClickLabel = "Make one") { onPick(s) }
+            .clickable(role = SemanticRole.Button, onClickLabel = stringResource(R.string.common_make_one)) { onPick(s) }
             .semantics { contentDescription = "${s.title}. ${s.blurb}" },
     ) {
         Box(Modifier.fillMaxWidth().height(112.dp).background(wall), contentAlignment = Alignment.Center) {
