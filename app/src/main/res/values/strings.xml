@@ -2,8 +2,22 @@
 <resources>
     <string name="widget_face">Diecut widget</string>
     <string name="widget_tap">Open</string>
-    <string name="widget_small">A small card: a photo, a clock, a note or a countdown</string>
-    <string name="widget_wide">A wide card: a postcard, a dock of apps, a clock and a date</string>
-    <string name="widget_large">A large card: a polaroid, a cameo, a desk</string>
-    <string name="widget_tall">A tall card: a film strip, a ticket for the day</string>
+
+    <!-- The widget picker: one entry for each kind. -->
+    <string name="widget_photo_label">Diecut photo</string>
+    <string name="widget_photo_description">Your photo as a stamp, a polaroid or a film strip</string>
+    <string name="widget_clock_label">Diecut clock</string>
+    <string name="widget_clock_description">A paper clock, with hands or numbers</string>
+    <string name="widget_countdown_label">Diecut countdown</string>
+    <string name="widget_countdown_description">Days to birthdays and the days that matter</string>
+    <string name="widget_note_label">Diecut note</string>
+    <string name="widget_note_description">A few words on a stamp or a ticket</string>
+    <string name="widget_apps_label">Diecut apps</string>
+    <string name="widget_apps_description">Your favourite apps on a paper ticket</string>
+
+    <!-- Diecut 1.1's widgets by size: hidden from the picker, still named for the launcher's own lists. -->
+    <string name="widget_small">Diecut small</string>
+    <string name="widget_wide">Diecut wide</string>
+    <string name="widget_large">Diecut large</string>
+    <string name="widget_tall">Diecut tall</string>
 </resources>

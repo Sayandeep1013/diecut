@@ -19,10 +19,11 @@ object Store {
 
     fun photoDir(ctx: Context): File = File(ctx.filesDir, "photos").apply { mkdirs() }
 
-    /** The size class a widget was added as: which of the four it is in the picker. */
+    /** The size class a widget was added as: its kind's usual size, or which of 1.1's four sizes it is. */
     fun classOf(ctx: Context, id: Int): SizeClass {
+        WidgetDraw.kindOf(ctx, id)?.let { return it.size }
         val name = AppWidgetManager.getInstance(ctx).getAppWidgetInfo(id)?.provider?.className
-        return WidgetDraw.providers.entries.firstOrNull { it.value.name == name }?.key ?: SizeClass.SMALL
+        return WidgetDraw.bySize.entries.firstOrNull { it.value.name == name }?.key ?: SizeClass.SMALL
     }
 
     /** Whether a widget has been set up yet. */
@@ -30,8 +31,12 @@ object Store {
 
     fun saved(ctx: Context, id: Int): Widget? = prefs(ctx).getString("$SPEC$id", null)?.let { Widget.fromJson(it) }
 
-    /** A widget's settings; one never set up (added from the launcher's own list) is a clock, which needs nothing. */
-    fun widget(ctx: Context, id: Int): Widget = saved(ctx, id) ?: Widget(Kind.CLOCK)
+    /**
+     * A widget's settings. One never set up (the launcher skipped the set-up)
+     * is its picker entry's first design: a clock face for 1.1's size widgets.
+     */
+    fun widget(ctx: Context, id: Int): Widget =
+        saved(ctx, id) ?: (WidgetDraw.kindOf(ctx, id)?.let { Starter.of(it).first().template } ?: Widget(Kind.CLOCK))
 
     /** Save a widget, then delete the pictures nothing uses any more. */
     fun put(ctx: Context, id: Int, w: Widget) {
@@ -118,6 +123,18 @@ object Store {
 
     /** A widget just pinned from the app, to set up when the app comes back. */
     fun setPending(ctx: Context, id: Int) = prefs(ctx).edit().putInt("pending", id).apply()
+
+    /** The widget the launcher last added for the app (0: none since the last request). */
+    fun setPinned(ctx: Context, id: Int) = prefs(ctx).edit().putInt("pinned", id).apply()
+
+    fun pinned(ctx: Context): Int = prefs(ctx).getInt("pinned", 0)
+
+    /** Calls [f] whenever the launcher adds a widget for the app; returns the way to stop. */
+    fun watchPinned(ctx: Context, f: () -> Unit): () -> Unit {
+        val l = SharedPreferences.OnSharedPreferenceChangeListener { _, key -> if (key == "pinned") f() }
+        prefs(ctx).registerOnSharedPreferenceChangeListener(l)
+        return { prefs(ctx).unregisterOnSharedPreferenceChangeListener(l) }
+    }
 
     /** Calls [f] whenever a widget is set pending; returns the way to stop. */
     fun watchPending(ctx: Context, f: () -> Unit): () -> Unit {

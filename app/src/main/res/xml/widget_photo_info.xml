@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The picker's photo widget. Resizable; any size draws its shape anew. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="110dp"
+    android:minHeight="110dp"
+    android:targetCellWidth="2"
+    android:targetCellHeight="2"
+    android:minResizeWidth="50dp"
+    android:minResizeHeight="50dp"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen"
+    android:initialLayout="@layout/widget"
+    android:previewImage="@drawable/widget_preview_photo"
+    android:description="@string/widget_photo_description"
+    android:updatePeriodMillis="1800000"
+    android:configure="app.diecut.EditorActivity"
+    android:widgetFeatures="reconfigurable|configuration_optional" />
